@@ -56,7 +56,7 @@ try {
   adb('logcat', '-c');
   // Sem travar este processo: é ele que faz o papel do PC e do servidor.
   const { execFile } = await import('node:child_process');
-  const saida = await new Promise((ok) => execFile('adb', ['shell', 'am', 'instrument', '-w', `${APP}/.Prova`], { timeout: 180_000 }, (e, o, er) => ok(`${o}${er}${e ? e.message : ''}`)));
+  const saida = await new Promise((ok) => execFile('adb', ['shell', 'am', 'instrument', '-w', `${APP}/.Prova`], { timeout: 300_000 }, (e, o, er) => ok(`${o}${er}${e ? e.message : ''}`)));
   console.log(saida.trim());
   certo = saida.includes('TUDO CERTO');
   // Cada pedaço tem 40 ms. Um pouco de folga para o finzinho que ainda sai depois de soltar.

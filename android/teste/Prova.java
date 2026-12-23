@@ -112,10 +112,83 @@ public final class Prova extends Instrumentation {
     espera(() -> !c.ligado, "desligar pela notificação");
     esperaNa("Segure para falar no rádio", false);
     ok("Sair do rádio desliga tudo");
+    provarPainel();
+  }
+
+  /** O administrador da PM gera um convite e uma senha temporária; o pm1 entra com ela. */
+  private void provarPainel() throws Exception {
+    runOnMainSync(c::sair);
+    espera(() -> c.fase == Central.Fase.LOGIN, "sair da conta");
+    String[] erro = {null};
+    runOnMainSync(() -> c.abrirSessao("/api/entrar", dados("admin.pm", "teste1234"), m -> erro[0] = m));
+    espera(() -> c.ligado && !c.canais.isEmpty(), "entrar como administrador; " + erro[0]);
+    getTargetContext().startActivity(new Intent(getTargetContext(), Tela.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    tocar("Painel");
+    esperaNa("PM-023 Almeida", true);
+    foto("5-painel-membros");
+    tocar("Convites");
+    esperaNa("Nenhum convite ainda. Gere um acima e envie o código para quem vai entrar.", true);
+    tocar("Gerar convite");
+    esperaNa("Ativo · 0 de 1 usos", true);
+    Thread.sleep(500);
+    foto("6-painel-convites");
+    tocar("Cancelar convite");
+    esperaNa("Cancelar convite?", true);
+    // Na tela de trás há um botão com o mesmo nome; vale o da janela da frente.
+    tocar("Cancelar convite");
+    esperaNa("Cancelado · 0 de 1 usos", true);
+    ok("O administrador gera e cancela um convite");
+
+    tocar("Membros");
+    tocar("Nova senha para PM-023 Almeida");
+    tocar("Gerar senha");
+    esperaNa("Copiar senha", true);
+    foto("7-painel-senha");
+    String[] senha = {null};
+    for (AccessibilityWindowInfo w : ui.getWindows()) acharSenha(w.getRoot(), senha);
+    if (senha[0] == null) throw new IllegalStateException("a senha temporária não apareceu");
+    tocar("Pronto");
+    runOnMainSync(c::sair);
+    espera(() -> c.fase == Central.Fase.LOGIN, "sair do administrador");
+    runOnMainSync(() -> c.abrirSessao("/api/entrar", dados("pm1", senha[0]), m -> erro[0] = m));
+    espera(() -> c.fase == Central.Fase.TROCAR_SENHA, "entrar com a senha temporária");
+    ok("O administrador gera uma senha temporária e ela funciona");
+  }
+  private static void acharSenha(AccessibilityNodeInfo n, String[] r) {
+    if (n == null) return;
+    if (n.getText() != null && n.getText().toString().matches("[A-Z2-9]{10}")) r[0] = n.getText().toString();
+    for (int i = 0; i < n.getChildCount(); i++) acharSenha(n.getChild(i), r);
+  }
+  /** Toca pelo nome, mesmo que seja preciso rolar a tela. A janela da frente vem primeiro. */
+  private void tocar(String t) throws InterruptedException {
+    long fim = System.currentTimeMillis() + 30_000;
+    while (System.currentTimeMillis() < fim) {
+      for (AccessibilityWindowInfo w : ui.getWindows()) {
+        AccessibilityNodeInfo n = botao(w.getRoot(), t);
+        if (n != null && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+          Thread.sleep(600);
+          return;
+        }
+      }
+      Thread.sleep(200);
+    }
+    throw new IllegalStateException("não deu para tocar em: " + t);
+  }
+  private static AccessibilityNodeInfo botao(AccessibilityNodeInfo n, String t) {
+    if (n == null) return null;
+    if (n.isClickable() && (t.equalsIgnoreCase(String.valueOf(n.getText())) || t.equalsIgnoreCase(String.valueOf(n.getContentDescription())))) return n;
+    for (int i = 0; i < n.getChildCount(); i++) {
+      AccessibilityNodeInfo r = botao(n.getChild(i), t);
+      if (r != null) return r;
+    }
+    return null;
   }
 
   private static JSONObject dados(String senha) {
-    return Central.obj("usuario", "pm1", "senha", senha, "manter", true);
+    return dados("pm1", senha);
+  }
+  private static JSONObject dados(String usuario, String senha) {
+    return Central.obj("usuario", usuario, "senha", senha, "manter", true);
   }
   private void ok(String s) {
     relato.append("OK    ").append(s).append('\n');

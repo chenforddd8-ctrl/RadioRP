@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -63,7 +64,8 @@ final class Http {
     }
     JSONObject j;
     try {
-      j = new JSONObject(texto);
+      // As listas do painel vêm sem nome; aqui viram {"lista": […]}.
+      j = texto.startsWith("[") ? new JSONObject().put("lista", new JSONArray(texto)) : new JSONObject(texto);
     } catch (JSONException e) {
       throw new Erro("ERRO", "O endereço respondeu, mas não parece ser um servidor do Rádio RP.", status);
     }

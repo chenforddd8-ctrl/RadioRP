@@ -51,7 +51,8 @@ public final class Tela extends Activity {
   private final Handler mao = new Handler(Looper.getMainLooper());
   private final Runnable atualizar = this::atualizar;
   private String montada = "";
-  private String extra = ""; // "config", "convite" ou "senha", por cima da tela da fase
+  private String extra = ""; // "config", "convite", "senha" ou "painel…", por cima da tela da fase
+  private Painel painel;
 
   // Partes vivas da tela do rádio
   private TextView visorCanal, visorEstado, visorQuem, sinal, falar;
@@ -61,7 +62,7 @@ public final class Tela extends Activity {
   static int dp(Context c, float v) {
     return Math.round(v * c.getResources().getDisplayMetrics().density);
   }
-  private int dp(float v) {
+  int dp(float v) {
     return dp(this, v);
   }
   static GradientDrawable fundo(Context c, int cor, float raio, int borda) {
@@ -121,10 +122,11 @@ public final class Tela extends Activity {
   };
   @Override
   public void onBackPressed() {
-    if (!extra.isEmpty()) irPara("");
+    if (painel != null) irPara(painel.voltar());
+    else if (!extra.isEmpty()) irPara("");
     else moveTaskToBack(true); // o rádio continua ligado
   }
-  private void irPara(String x) {
+  void irPara(String x) {
     extra = x;
     fecharTeclado();
     atualizar();
@@ -158,18 +160,25 @@ public final class Tela extends Activity {
 
   private void atualizar() {
     if (central.fase != Central.Fase.DENTRO && extra.equals("config")) extra = "";
+    if (extra.startsWith("painel") && (central.fase != Central.Fase.DENTRO || !Painel.podeAbrir(central.eu))) extra = "";
     if (central.fase != Central.Fase.LOGIN && extra.equals("convite")) extra = "";
     String quer = central.fase + "/" + extra + (central.fase == Central.Fase.ABRINDO ? central.semServidor : "");
     if (!quer.equals(montada)) {
       montada = quer;
       visor = null;
+      painel = null;
       setContentView(montar());
     }
+    if (painel != null) painel.conferir();
     if (visor != null) pintarRadio();
   }
   private View montar() {
     if (extra.equals("config")) return telaConfig();
     if (extra.equals("senha")) return telaSenha(false);
+    if (extra.startsWith("painel")) {
+      painel = new Painel(this, central, extra);
+      return painel.montar();
+    }
     switch (central.fase) {
       case LOGIN: return telaLogin(extra.equals("convite"));
       case TROCAR_SENHA: return telaSenha(true);
@@ -181,29 +190,29 @@ public final class Tela extends Activity {
   }
 
   // ------------------------------------------------------------ Peças
-  private LinearLayout caixa(int orientacao) {
+  LinearLayout caixa(int orientacao) {
     LinearLayout l = new LinearLayout(this);
     l.setOrientation(orientacao);
     return l;
   }
-  private LinearLayout.LayoutParams medida(int l, int a, float peso, int margemAcima) {
+  LinearLayout.LayoutParams medida(int l, int a, float peso, int margemAcima) {
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(l, a, peso);
     p.topMargin = dp(margemAcima);
     return p;
   }
-  private TextView texto(String t, float tam, int cor) {
+  TextView texto(String t, float tam, int cor) {
     TextView v = new TextView(this);
     v.setText(t);
     v.setTextSize(tam);
     v.setTextColor(cor);
     return v;
   }
-  private TextView titulo(String t) {
+  TextView titulo(String t) {
     TextView v = texto(t, 22, TEXTO);
     v.setTypeface(Typeface.DEFAULT_BOLD);
     return v;
   }
-  private Button botao(String t, boolean forte, Runnable f) {
+  Button botao(String t, boolean forte, Runnable f) {
     Button b = new Button(this);
     b.setText(t);
     b.setAllCaps(false);
@@ -216,7 +225,7 @@ public final class Tela extends Activity {
     b.setOnClickListener(v -> f.run());
     return b;
   }
-  private EditText campo(LinearLayout l, String rotulo, String valor, String exemplo, int tipo) {
+  EditText campo(LinearLayout l, String rotulo, String valor, String exemplo, int tipo) {
     TextView r = texto(rotulo, 14, TEXTO);
     l.addView(r, medida(CHEIO, CABE, 0, 14));
     EditText e = new EditText(this);
@@ -235,12 +244,12 @@ public final class Tela extends Activity {
     l.addView(e, medida(CHEIO, CABE, 0, 5));
     return e;
   }
-  private static final int NORMAL = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+  static final int NORMAL = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
   private static final int NOME = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS;
   private static final int MAIUSCULO = NORMAL | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS;
   private static final int SENHA = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
 
-  private View pagina(LinearLayout conteudo) {
+  View pagina(LinearLayout conteudo) {
     conteudo.setPadding(dp(20), dp(24), dp(20), dp(24));
     ScrollView s = new ScrollView(this);
     s.setBackgroundColor(FUNDO);
@@ -249,7 +258,7 @@ public final class Tela extends Activity {
     return s;
   }
   /** Botão que envia, mostra o erro embaixo e não deixa apertar duas vezes. */
-  private void enviar(LinearLayout l, String t, Consumer<Consumer<String>> f) {
+  void enviar(LinearLayout l, String t, Consumer<Consumer<String>> f) {
     TextView erro = texto("", 14, PERIGO);
     Button b = botao(t, true, () -> {});
     b.setOnClickListener(v -> {
@@ -400,7 +409,10 @@ public final class Tela extends Activity {
     sinal = texto("", 12, APAGADO);
     nomes.addView(sinal);
     topo.addView(nomes, medida(0, CABE, 1, 0));
-    topo.addView(botao("Configurações", false, () -> irPara("config")));
+    if (Painel.podeAbrir(central.eu)) topo.addView(botao("Painel", false, () -> irPara("painel")));
+    LinearLayout.LayoutParams aoLado = medida(CABE, CABE, 0, 0);
+    aoLado.leftMargin = dp(8);
+    topo.addView(botao("Configurações", false, () -> irPara("config")), aoLado);
     tudo.addView(topo, medida(CHEIO, CABE, 0, 0));
 
     LinearLayout meio = caixa(deitado ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -478,7 +490,7 @@ public final class Tela extends Activity {
     return tudo;
   }
 
-  private static String pessoa(JSONObject p) {
+  static String pessoa(JSONObject p) {
     return Central.texto(p, "ident") + " " + Central.texto(p, "nomeRp");
   }
   private static String origem(JSONObject p) {
@@ -608,7 +620,7 @@ public final class Tela extends Activity {
       lista.addView(texto(origem(m) + " · " + s, 13, APAGADO));
     }
   }
-  private TextView secao(String t) {
+  TextView secao(String t) {
     TextView v = texto(t, 17, TEXTO);
     v.setTypeface(Typeface.DEFAULT_BOLD);
     v.setPadding(0, dp(16), 0, dp(2));
@@ -675,8 +687,8 @@ public final class Tela extends Activity {
     l.addView(botao("Abrir detalhes do app", false, this::abrirDetalhes), medida(CHEIO, CABE, 0, 10));
 
     l.addView(secao("Conta"));
-    if (!"membro".equals(Central.texto(central.eu, "papel")))
-      l.addView(texto("Para criar canais, convites e contas, use o Rádio RP no computador.", 14, APAGADO));
+    if (Painel.podeAbrir(central.eu))
+      l.addView(texto("Membros, convites e senhas temporárias ficam no botão Painel, na tela do rádio. Para criar canais e contas, use o Rádio RP no computador.", 14, APAGADO));
     l.addView(botao("Trocar senha", false, () -> irPara("senha")), medida(CHEIO, CABE, 0, 10));
     Button sair = botao("Sair da conta", false, central::sair);
     sair.setTextColor(PERIGO);

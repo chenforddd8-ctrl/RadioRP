@@ -64,6 +64,7 @@ final class Central implements Linha.Ouvinte {
   String status = "disponivel";
   int latencia = -1;
   String versaoNova;
+  int painel; // aumenta quando algo mudou nos painéis
 
   private String token;
   private Linha linha;
@@ -354,6 +355,9 @@ final class Central implements Linha.Ouvinte {
         if (tx != Tx.TRANSMITINDO) break;
         avisoTempo = true;
         saida.tocar(Saida.Som.AVISO, 0);
+        break;
+      case "painel:mudou":
+        painel++;
         break;
       case "emergencia":
         saida.tocar(Saida.Som.EMERGENCIA, 0);
