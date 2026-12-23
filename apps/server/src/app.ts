@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   NOMES_PAPEL,
   esqBackup,
+  esqBusca,
   esqGeral,
   esqCadastro,
   esqCanalCriar,
@@ -10,20 +11,24 @@ import {
   esqCorp,
   esqCorpEditar,
   esqLogin,
+  esqMulta,
   esqOrdem,
   esqPatente,
+  esqPrisao,
   esqTrocarSenha,
   esqUsarConvite,
   esqUsuarioCriar,
   esqUsuarioEditar,
+  zCidadaoId,
   type CanalAdmin,
   type Registro,
   type Regra,
   type Usuario,
 } from '@radio/shared';
 import { Banco, type Motor } from './db';
-import { Contas, codigoAleatorio, codigoConvite } from './contas';
-import { Dados, Erro, exigirCorp, exigirGeral, invalido, naoAchei, proibido } from './dados';
+import { Bot, type ConfigBot } from './bot';
+import { Contas, Limitador, codigoAleatorio, codigoConvite } from './contas';
+import { Dados, Erro, exigirCorp, exigirGeral, invalido, naoAchei, podeFichas, proibido } from './dados';
 import { Rotas, type Pedido } from './http';
 import { Radio } from './radio';
 import { gerarHash } from './senha';
@@ -32,6 +37,8 @@ export interface Opcoes {
   motor: Motor;
   /** Segredo que permite criar o primeiro Administrador Geral. Vazio: função desligada. */
   codigoAdmin: string;
+  /** Endereço e chave da API do bot do Discord. Sem eles, as fichas ficam desligadas e escondidas. */
+  bot?: ConfigBot;
 }
 
 const zParam = z.object({ id: z.coerce.number().int().positive() });
@@ -41,7 +48,8 @@ const nomeDe = (u: Usuario) => `${u.ident} ${u.nomeRp}`;
 export function criarApp(op: Opcoes) {
   const app = new Rotas();
   const db = new Banco(op.motor);
-  const dados = new Dados(db);
+  const bot = new Bot(op.bot ?? { url: '', chave: '' });
+  const dados = new Dados(db, bot.ligado);
   const contas = new Contas(dados, op.codigoAdmin);
   const radio = new Radio(dados, contas);
 
@@ -448,6 +456,56 @@ export function criarApp(op: Opcoes) {
     dados.registrar(u, c.integrado ? null : c.corpIds[0], 'Excluiu canal', c.nome);
     radio.reconciliar();
     return {};
+  });
+
+  // ------------------------------------------------------------ Fichas, prisões e multas (bot do Discord)
+  const consultas = new Limitador(db, 'fichas', 60, 60_000);
+  const lancamentos = new Limitador(db, 'lancamentos', 15, 60_000);
+  /** Prisões e multas já anotadas no registro: reenviar o mesmo pedido não anota duas vezes. */
+  const anotados = new Set<string>();
+  const policial = (req: Pedido, limite: Limitador) => {
+    const u = quem(req);
+    if (!podeFichas(u)) throw proibido('Entre em uma corporação para usar as fichas.');
+    limite.verificar(String(u.id));
+    limite.falhou(String(u.id)); // aqui conta todo uso, e não só os erros
+    return u;
+  };
+  app.get('/api/fichas/bot', async (req) => {
+    exigirGeral(quem(req));
+    if (!bot.ligado) return { situacao: 'desligado', texto: bot.problema };
+    try {
+      await bot.testar();
+      return { situacao: 'ok', texto: 'O bot respondeu. Fichas, prisões e multas estão funcionando.' };
+    } catch (e) {
+      if (!(e instanceof Erro)) throw e;
+      return { situacao: 'erro', texto: e.message };
+    }
+  });
+  app.get('/api/fichas', async (req) => {
+    policial(req, consultas);
+    return bot.buscar(esqBusca.parse(req.query).busca);
+  });
+  app.get('/api/fichas/:id', async (req) => {
+    policial(req, consultas);
+    return bot.ficha(zCidadaoId.parse(req.params.id));
+  });
+  const lancar = async (u: Usuario, tipo: 'prisoes' | 'multas', d: { pedido: string; cidadaoId: string; motivo: string }, acao: string, medida: string) => {
+    const r = await bot.registrar(tipo, d, dados.eu(u));
+    if (!anotados.has(d.pedido)) {
+      anotados.add(d.pedido);
+      dados.registrar(u, u.corpId, acao, r.cidadao || `Cidadão ${d.cidadaoId}`, `${medida}. ${d.motivo}`);
+    }
+    return { id: r.id };
+  };
+  app.post('/api/fichas/prisoes', async (req) => {
+    const u = policial(req, lancamentos);
+    const d = esqPrisao.parse(req.body);
+    return lancar(u, 'prisoes', d, 'Registrou prisão', `${d.meses} ${d.meses === 1 ? 'mês' : 'meses'}`);
+  });
+  app.post('/api/fichas/multas', async (req) => {
+    const u = policial(req, lancamentos);
+    const d = esqMulta.parse(req.body);
+    return lancar(u, 'multas', d, 'Aplicou multa', `$ ${d.valor}`);
   });
 
   // ------------------------------------------------------------ Registro de ações

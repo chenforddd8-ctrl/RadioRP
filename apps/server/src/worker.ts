@@ -12,6 +12,9 @@ export interface Env {
   RADIO: DurableObjectNamespace<RadioRP>;
   /** Segredo criado no painel da Cloudflare. Permite criar o Administrador Geral. */
   CODIGO_ADMIN?: string;
+  /** Endereço e chave da API do bot do Discord. Também são segredos do painel da Cloudflare. */
+  BOT_API_URL?: string;
+  BOT_API_CHAVE?: string;
   /** Só existe ao testar no próprio PC. */
   EXEMPLO?: string;
 }
@@ -31,7 +34,7 @@ export class RadioRP extends DurableObject<Env> {
     super(ctx, env);
     void ctx.blockConcurrencyWhile(async () => {
       usarArgon2(await prepararArgon2(carregar(comSimd), carregar(semSimd)));
-      this.s = criarApp({ motor: motorDe(ctx.storage), codigoAdmin: env.CODIGO_ADMIN ?? '' });
+      this.s = criarApp({ motor: motorDe(ctx.storage), codigoAdmin: env.CODIGO_ADMIN ?? '', bot: { url: env.BOT_API_URL ?? '', chave: env.BOT_API_CHAVE ?? '' } });
     });
   }
 

@@ -63,7 +63,10 @@ const usuarioDe = (l: LinhaUsuario): Usuario => ({
 const corpDe = (l: LinhaCorp): Corporacao => ({ ...l, ativa: !!l.ativa });
 
 export class Dados {
-  constructor(readonly db: Banco) {}
+  constructor(
+    readonly db: Banco,
+    private botLigado = false,
+  ) {}
 
   usuario(id: number): Usuario | null {
     const l = this.db.um<LinhaUsuario>('SELECT * FROM usuarios WHERE id = ?', id);
@@ -167,6 +170,7 @@ export class Dados {
       ...u,
       corp: u.corpId ? this.corp(u.corpId) : null,
       patente: u.patenteId ? (this.patente(u.patenteId)?.nome ?? null) : null,
+      fichas: this.botLigado && podeFichas(u),
     };
   }
   pessoa(e: Eu): Pessoa {
@@ -250,6 +254,9 @@ export function calcularAcessos(eu: Eu, canais: CanalAdmin[]): Map<number, Acess
   }
   return r;
 }
+
+/** Fichas, prisões e multas: qualquer membro de qualquer corporação, por escolha do dono do servidor. */
+export const podeFichas = (u: Usuario) => u.papel === 'geral' || !!u.corpId;
 
 /** Só o Administrador Geral ou o administrador da própria corporação passam daqui. */
 export function exigirCorp(ator: Usuario, corpId: number) {

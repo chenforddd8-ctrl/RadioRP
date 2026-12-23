@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Building2, Download, LogOut, Minus, PictureInPicture2, RadioTower, Settings, ShieldCheck, Square, X } from 'lucide-react';
+import { Building2, Download, FileText, LogOut, Minus, PictureInPicture2, RadioTower, Settings, ShieldCheck, Square, X } from 'lucide-react';
 import { central, useCentral } from './central';
 import { Avisos } from './ui';
 import { Login, SemCorporacao, TrocarSenha } from './Entrada';
 import { Compacto, Radio } from './Radio';
 import { PainelCorp } from './PainelCorp';
 import { PainelGeral } from './PainelGeral';
+import { Fichas } from './Fichas';
 import { Configuracoes } from './Configuracoes';
 
-type Aba = 'radio' | 'corp' | 'geral' | 'config';
+type Aba = 'radio' | 'fichas' | 'corp' | 'geral' | 'config';
 
 export function App() {
   const e = useCentral();
@@ -16,6 +17,7 @@ export function App() {
   const [compacto, setCompacto] = useState(false);
   const dentro = e.fase === 'dentro';
   const papel = e.eu?.papel;
+  const fichas = !!e.eu?.fichas;
 
   const mudarCompacto = (l: boolean) => {
     setCompacto(l);
@@ -29,8 +31,8 @@ export function App() {
     }
   }, [dentro]);
   useEffect(() => {
-    if ((aba === 'geral' && papel !== 'geral') || (aba === 'corp' && papel !== 'admin_corp')) setAba('radio');
-  }, [aba, papel]);
+    if ((aba === 'geral' && papel !== 'geral') || (aba === 'corp' && papel !== 'admin_corp') || (aba === 'fichas' && !fichas)) setAba('radio');
+  }, [aba, papel, fichas]);
 
   const cor = e.eu?.corp?.cor;
   const estilo = cor ? ({ '--corp': cor } as React.CSSProperties) : undefined;
@@ -42,6 +44,7 @@ export function App() {
     );
 
   const abas: [Aba, string, typeof RadioTower][] = [['radio', 'Rádio', RadioTower]];
+  if (fichas) abas.push(['fichas', 'Fichas', FileText]);
   if (papel === 'admin_corp') abas.push(['corp', 'Corporação', Building2]);
   if (papel === 'geral') abas.push(['geral', 'Painel geral', ShieldCheck]);
   abas.push(['config', 'Configurações', Settings]);
@@ -118,6 +121,7 @@ export function App() {
         {e.fase === 'trocarSenha' && <TrocarSenha />}
         {e.fase === 'semCorp' && <SemCorporacao />}
         {dentro && aba === 'radio' && <Radio abrirConfig={() => setAba('config')} abrirPainel={() => setAba(papel === 'geral' ? 'geral' : 'corp')} />}
+        {dentro && aba === 'fichas' && fichas && <Fichas />}
         {dentro && aba === 'corp' && e.eu?.corpId && <PainelCorp corpId={e.eu.corpId} />}
         {dentro && aba === 'geral' && <PainelGeral />}
         {dentro && aba === 'config' && <Configuracoes />}

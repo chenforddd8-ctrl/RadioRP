@@ -341,13 +341,33 @@ function Backup() {
   );
 }
 
-type Aba = 'corps' | 'usuarios' | 'canais' | 'registro' | 'backup';
+function BotDiscord() {
+  const bot = useDados<{ situacao: 'desligado' | 'ok' | 'erro'; texto: string }>('/api/fichas/bot');
+  const [testando, setTestando] = useState(false);
+  return (
+    <>
+      <p>As fichas criminais, prisões e multas ficam no bot do Discord. Enquanto ele não estiver ligado ao rádio, a tela Fichas não aparece para ninguém.</p>
+      <Carregar de={bot}>
+        {(b) => (
+          <p className="linha-acoes">
+            <span className={`selo ${b.situacao === 'ok' ? 'bom' : 'ruim'}`}>{b.situacao === 'ok' ? 'Funcionando' : b.situacao === 'erro' ? 'Com problema' : 'Desligado'}</span> {b.texto}
+          </p>
+        )}
+      </Carregar>
+      <button className="botao" disabled={testando} onClick={() => (setTestando(true), void bot.recarregar().finally(() => setTestando(false)))}>
+        {testando ? 'Testando…' : 'Testar conexão'}
+      </button>
+    </>
+  );
+}
+
+type Aba = 'corps' | 'usuarios' | 'canais' | 'registro' | 'bot' | 'backup';
 export function PainelGeral() {
   const [aba, setAba] = useState<Aba>('corps');
   const [corpId, setCorpId] = useState<number | null>(null);
   const corps = useDados<Corporacao[]>('/api/corps').dados ?? [];
   if (corpId && corps.some((c) => c.id === corpId)) return <PainelCorp corpId={corpId} voltar={() => setCorpId(null)} />;
-  const abas: [Aba, string][] = [['corps', 'Corporações'], ['usuarios', 'Usuários e administradores'], ['canais', 'Canais'], ['registro', 'Registro geral'], ['backup', 'Backup']];
+  const abas: [Aba, string][] = [['corps', 'Corporações'], ['usuarios', 'Usuários e administradores'], ['canais', 'Canais'], ['registro', 'Registro geral'], ['bot', 'Bot do Discord'], ['backup', 'Backup']];
   return (
     <div className="pagina">
       <h1>Painel geral</h1>
@@ -362,6 +382,7 @@ export function PainelGeral() {
       {aba === 'usuarios' && <Usuarios corps={corps} />}
       {aba === 'canais' && <Canais caminho="/api/canais" corps={corps} geral />}
       {aba === 'registro' && <RegistroAcoes caminho="/api/registro" />}
+      {aba === 'bot' && <BotDiscord />}
       {aba === 'backup' && <Backup />}
     </div>
   );

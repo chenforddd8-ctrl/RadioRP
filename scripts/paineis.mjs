@@ -62,6 +62,8 @@ try {
   await aba('Registro geral');
   await p.getByRole('cell', { name: 'Criou canal integrado' }).waitFor();
   await foto('registro');
+  await aba('Bot do Discord');
+  await p.getByText('O bot respondeu.').waitFor();
 
   etapa('Administrador entra com a senha temporária e é obrigado a trocar');
   await botao('Sair da conta').click();
@@ -109,6 +111,31 @@ try {
   await p.locator('.membros').getByText('Agente').waitFor();
   if (await botao('Corporação').count()) throw new Error('membro não deveria ver o painel');
   if (!/[^\x20-\x7e]/.test(readFileSync(join(j.pasta, 'sessao.bin'), 'latin1'))) throw new Error('a sessão guardada não está cifrada');
+
+  etapa('Membro busca uma ficha, prende (com o bot caindo no meio) e multa');
+  await botao('Fichas').click();
+  await p.getByLabel('Buscar cidadão').fill('joao');
+  await botao('Buscar').click();
+  await botao('Abrir a ficha de João Pereira').click();
+  await p.getByText('Avanço de sinal').waitFor();
+  await foto('ficha');
+  await botao('Prender').click();
+  await dialogo().getByLabel('Motivo').fill('Direção perigosa');
+  await dialogo().getByLabel('Meses de prisão').fill('15');
+  s.bot.controle.defeito = () => ({ status: 500, corpo: {} });
+  await botao('Registrar prisão').click();
+  await dialogo().getByText('O bot do Discord teve um problema.').waitFor();
+  await foto('prender');
+  s.bot.controle.defeito = null;
+  await botao('Registrar prisão').click();
+  await dialogo().waitFor({ state: 'detached' });
+  await p.getByRole('cell', { name: '15 meses' }).waitFor();
+  await botao('Multar').click();
+  await dialogo().getByLabel('Motivo').fill('Estacionamento proibido');
+  await dialogo().getByLabel('Valor da multa').fill('1500');
+  await botao('Aplicar multa').click();
+  await p.getByRole('cell', { name: '$ 1.500 Em aberto' }).waitFor();
+  if (s.bot.prisoes.at(-1).oficial !== 'GM-010 Farias') throw new Error('a prisão não chegou assinada ao bot');
 
   etapa('Configurações: teste de microfone mostra nível');
   await botao('Configurações').click();

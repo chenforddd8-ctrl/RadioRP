@@ -138,6 +138,25 @@ export const esqCanalEditar = z.object({
   regras: z.array(esqRegra).max(500).optional(),
 });
 
+// Fichas, prisões e multas, que ficam no bot do Discord
+/** Só letras, números, hífen e sublinhado: o número vai dentro do endereço chamado no bot. */
+export const zCidadaoId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'Este cidadão não é válido. Busque de novo.');
+export const esqBusca = z.object({ busca: texto('Busca', 2, 60) });
+const registroPolicial = {
+  /** Gerado pelo app uma vez por formulário. Enviar de novo com o mesmo número não repete a prisão nem a multa. */
+  pedido: z.uuid('O pedido não é válido. Abra o formulário de novo.'),
+  cidadaoId: zCidadaoId,
+  motivo: texto('Motivo', 3, 500),
+};
+export const esqPrisao = z.object({
+  ...registroPolicial,
+  meses: z.number({ error: 'Meses: informe um número.' }).int('Meses: use um número inteiro.').min(1, 'Meses: mínimo de 1.').max(9_999, 'Meses: máximo de 9999.'),
+});
+export const esqMulta = z.object({
+  ...registroPolicial,
+  valor: z.number({ error: 'Valor: informe um número.' }).int('Valor: use um número inteiro, sem centavos.').min(1, 'Valor: mínimo de 1.').max(1_000_000_000, 'Valor: alto demais.'),
+});
+
 // Eventos da conexão ao vivo
 export const esqEntrar = z.object({
   principal: zId.nullable(),
@@ -179,6 +198,34 @@ export interface Usuario {
 export interface Eu extends Usuario {
   corp: Corporacao | null;
   patente: string | null;
+  /** O bot está ligado e a pessoa pode usar as fichas. */
+  fichas: boolean;
+}
+export interface Cidadao {
+  id: string;
+  nome: string;
+  documento: string | null;
+  procurado: boolean;
+}
+export interface Prisao {
+  id: string;
+  em: number;
+  motivo: string;
+  meses: number;
+  oficial: string;
+}
+export interface Multa {
+  id: string;
+  em: number;
+  motivo: string;
+  valor: number;
+  oficial: string;
+  paga: boolean | null;
+}
+export interface Ficha {
+  cidadao: Cidadao;
+  prisoes: Prisao[];
+  multas: Multa[];
 }
 export type CopiaBanco = z.infer<typeof esqBackup>;
 export type Regra = z.infer<typeof esqRegra>;

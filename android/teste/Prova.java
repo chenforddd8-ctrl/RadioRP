@@ -113,6 +113,56 @@ public final class Prova extends Instrumentation {
     esperaNa("Segure para falar no rádio", false);
     ok("Sair do rádio desliga tudo");
     provarPainel();
+    provarFichas();
+  }
+
+  /** Um membro da PRF busca uma pessoa e registra uma prisão no bot de mentira. */
+  private void provarFichas() throws Exception {
+    runOnMainSync(c::sair);
+    espera(() -> c.fase == Central.Fase.LOGIN, "sair antes das fichas");
+    String[] erro = {null};
+    runOnMainSync(() -> c.abrirSessao("/api/entrar", dados("prf1", "teste1234"), m -> erro[0] = m));
+    espera(() -> c.ligado && !c.canais.isEmpty(), "entrar para ver as fichas; " + erro[0]);
+    tocar("Fichas, prisões e multas");
+    escrever("maria");
+    tocar("Buscar");
+    tocar("Maria Souza · RG 1002 · PROCURADO");
+    esperaNa("Prisões (1)", true);
+    foto("8-ficha");
+    tocar("Prender");
+    esperaNa("Prender Maria Souza", true);
+    escrever("Fuga da polícia", "45");
+    foto("9-prender");
+    tocar("Registrar prisão");
+    esperaNa("Prisões (2)", true);
+    esperaNa("45 meses", true);
+    ok("Um membro abre a ficha e registra uma prisão");
+  }
+  /** Preenche os campos da janela da frente, na ordem em que aparecem. */
+  private void escrever(String... textos) throws InterruptedException {
+    long fim = System.currentTimeMillis() + 30_000;
+    while (System.currentTimeMillis() < fim) {
+      for (AccessibilityWindowInfo w : ui.getWindows()) {
+        java.util.List<AccessibilityNodeInfo> campos = new java.util.ArrayList<>();
+        // O teclado também é uma janela, e pode ter campos dele.
+        if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) acharCampos(w.getRoot(), campos);
+        if (campos.size() != textos.length) continue;
+        for (int i = 0; i < textos.length; i++) {
+          Bundle b = new Bundle();
+          b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, textos[i]);
+          if (!campos.get(i).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) throw new IllegalStateException("não deu para escrever: " + textos[i]);
+        }
+        Thread.sleep(300);
+        return;
+      }
+      Thread.sleep(200);
+    }
+    throw new IllegalStateException("não achei os campos para escrever: " + String.join(", ", textos));
+  }
+  private static void acharCampos(AccessibilityNodeInfo n, java.util.List<AccessibilityNodeInfo> r) {
+    if (n == null) return;
+    if (n.isEditable()) r.add(n);
+    for (int i = 0; i < n.getChildCount(); i++) acharCampos(n.getChild(i), r);
   }
 
   /** O administrador da PM gera um convite e uma senha temporária; o pm1 entra com ela. */

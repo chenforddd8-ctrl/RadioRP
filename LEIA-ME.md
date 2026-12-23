@@ -14,6 +14,7 @@ O sistema tem duas partes:
 | Só ver funcionando no meu PC | [Parte 1](#parte-1-testar-no-seu-pc) |
 | Colocar no ar para o pessoal | Partes [2](#parte-2-colocar-o-projeto-no-github), [3](#parte-3-servidor-na-internet) e [4](#parte-4-publicar-o-app-para-o-pessoal-baixar), nesta ordem |
 | Lançar uma atualização | [Parte 5](#parte-5-lançar-atualizações) |
+| Ligar o bot de prisões e multas | [Parte 6](#parte-6-ligar-o-bot-do-discord) |
 | Resolver um problema | [Problemas comuns](#problemas-comuns) |
 
 ---
@@ -157,6 +158,26 @@ O app de cada pessoa procura versões novas ao abrir e a cada 2 horas, baixa soz
 
 ---
 
+## Parte 6: Ligar o bot do Discord
+
+Com o bot ligado, qualquer membro de qualquer corporação vê as fichas criminais e registra prisões e multas pelo app, no PC e no celular. Tudo fica no bot e aparece no Discord. Enquanto ele não estiver ligado, a tela **Fichas** não aparece para ninguém.
+
+1. Mande para quem desenvolve o bot o guia [docs/API-DO-BOT.md](docs/API-DO-BOT.md). Peça de volta, **em particular**, o endereço e a chave da API.
+2. Na Cloudflare, abra o projeto **radiorp > Settings > Variables and Secrets** e clique em **Add**.
+3. Crie os dois itens abaixo, ambos com o tipo **Secret**. Com outro tipo, eles somem na próxima atualização do servidor.
+
+| Nome | Valor |
+|---|---|
+| `BOT_API_URL` | O endereço da API, começando com `https://` |
+| `BOT_API_CHAVE` | A chave da API, com 16 caracteres ou mais |
+
+4. Clique em **Deploy**. No app do PC, com a conta do Administrador Geral, abra **Painel geral > Bot do Discord**. Deve aparecer **Funcionando**; se não, o texto ao lado diz o que corrigir.
+5. Quem já estava com o app aberto precisa fechar e abrir de novo para ver a tela **Fichas**.
+
+Para desligar, apague os dois segredos.
+
+---
+
 ## Backup e senha perdida
 
 - **Baixar backup:** no app, com a conta do Administrador Geral, abra **Painel geral > Backup > Baixar backup**. Não é automático: baixe de vez em quando. Guarde em lugar seguro, porque o arquivo tem os dados de todas as contas.
@@ -222,6 +243,7 @@ Este é o teste que só você consegue fazer. Depois da Parte 4:
 - `android`: app nativo em Java. A única biblioteca é a Concentus, que comprime a voz. `build.mjs` monta o APK, `testar.mjs` conversa com a conexão do PC e `celular.mjs` usa o app em um celular virtual.
 - `packages/shared`: tipos, validações (zod) e o cliente da conexão, usados pelos dois lados.
 - `wrangler.jsonc`: configuração da Cloudflare.
+- `docs/API-DO-BOT.md`: a API que o bot do Discord precisa ter. `scripts/bot-falso.mjs` é um bot de mentira para os testes.
 
 | Comando | O que faz |
 |---|---|

@@ -2,6 +2,7 @@
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { subirBotFalso } from './bot-falso.mjs';
 
 export const RAIZ = resolve(import.meta.dirname, '..');
 export const LOCAL = join(RAIZ, '.local');
@@ -13,6 +14,7 @@ export async function subir({ banco }) {
   const dist = join(RAIZ, 'apps/server/dist');
   // As mesmas datas e opções que vão para a Cloudflare.
   const conf = JSON.parse(readFileSync(join(RAIZ, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+  const bot = await subirBotFalso();
   let mf;
   const iniciar = async () => {
     mf = new Miniflare(convertV4MiniflareOptions({
@@ -27,7 +29,7 @@ export async function subir({ banco }) {
       compatibilityFlags: conf.compatibility_flags,
       durableObjects: { RADIO: { className: 'RadioRP', useSQLite: true } },
       resourcePersistencePath: banco,
-      bindings: { EXEMPLO: '1', CODIGO_ADMIN: 'codigo-de-teste-local' },
+      bindings: { EXEMPLO: '1', CODIGO_ADMIN: 'codigo-de-teste-local', BOT_API_URL: bot.url, BOT_API_CHAVE: bot.chave },
     }));
     try {
       await mf.ready;
@@ -43,6 +45,10 @@ export async function subir({ banco }) {
     mf = null;
     await m?.dispose();
   };
-  await iniciar();
-  return { url: `http://localhost:${PORTA}`, parar, religar: iniciar };
+  await iniciar().catch(async (e) => {
+    await bot.parar();
+    throw e;
+  });
+  // "parar" também simula uma queda só do servidor, então o bot de mentira continua; ele não segura o processo aberto.
+  return { url: `http://localhost:${PORTA}`, parar, religar: iniciar, bot };
 }

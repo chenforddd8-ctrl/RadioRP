@@ -8,6 +8,7 @@ import prepararArgon2 from 'argon2id/lib/setup.js';
 import type { CanalRadio, Eu, Resposta } from '@radio/shared';
 import { Conexao, type PacoteVoz } from '@radio/shared/conexao';
 import { criarApp } from '../src/app';
+import type { ConfigBot } from '../src/bot';
 import type { Motor } from '../src/db';
 import { semear, SENHA_EXEMPLO } from '../src/exemplo';
 import { usarArgon2 } from '../src/senha';
@@ -46,9 +47,9 @@ export async function ate(cond: () => unknown, ms = 3000) {
   }
 }
 
-export async function montar(op: { codigoAdmin?: string; exemplo?: boolean } = {}) {
+export async function montar(op: { codigoAdmin?: string; exemplo?: boolean; bot?: ConfigBot } = {}) {
   usarArgon2(await prepararArgon2(wasm('simd'), wasm('no-simd')));
-  const s = criarApp({ motor: motorNode(), codigoAdmin: op.codigoAdmin ?? CODIGO_ADMIN });
+  const s = criarApp({ motor: motorNode(), codigoAdmin: op.codigoAdmin ?? CODIGO_ADMIN, bot: op.bot });
   if (op.exemplo !== false) semear(s.db, s.dados);
   s.radio.reconciliar(); // os exemplos entram direto no banco
   const http = createServer(async (req, res) => {

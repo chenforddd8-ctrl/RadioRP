@@ -51,8 +51,9 @@ public final class Tela extends Activity {
   private final Handler mao = new Handler(Looper.getMainLooper());
   private final Runnable atualizar = this::atualizar;
   private String montada = "";
-  private String extra = ""; // "config", "convite", "senha" ou "painel…", por cima da tela da fase
+  private String extra = ""; // "config", "convite", "senha", "painel…" ou "fichas…", por cima da tela da fase
   private Painel painel;
+  private Fichas fichas;
 
   // Partes vivas da tela do rádio
   private TextView visorCanal, visorEstado, visorQuem, sinal, falar;
@@ -123,6 +124,7 @@ public final class Tela extends Activity {
   @Override
   public void onBackPressed() {
     if (painel != null) irPara(painel.voltar());
+    else if (fichas != null) irPara(fichas.voltar());
     else if (!extra.isEmpty()) irPara("");
     else moveTaskToBack(true); // o rádio continua ligado
   }
@@ -130,6 +132,15 @@ public final class Tela extends Activity {
     extra = x;
     fecharTeclado();
     atualizar();
+  }
+  /** Como irPara, mas monta de novo mesmo que a tela seja a mesma. */
+  void abrir(String x) {
+    montada = "";
+    irPara(x);
+  }
+  /** Busca os dados de novo, se a pessoa ainda estiver nesta tela. */
+  void recarregarSe(String x) {
+    if (extra.equals(x)) abrir(x);
   }
   private void fecharTeclado() {
     View v = getCurrentFocus();
@@ -161,12 +172,14 @@ public final class Tela extends Activity {
   private void atualizar() {
     if (central.fase != Central.Fase.DENTRO && extra.equals("config")) extra = "";
     if (extra.startsWith("painel") && (central.fase != Central.Fase.DENTRO || !Painel.podeAbrir(central.eu))) extra = "";
+    if (extra.startsWith("fichas") && (central.fase != Central.Fase.DENTRO || !Fichas.podeAbrir(central.eu))) extra = "";
     if (central.fase != Central.Fase.LOGIN && extra.equals("convite")) extra = "";
     String quer = central.fase + "/" + extra + (central.fase == Central.Fase.ABRINDO ? central.semServidor : "");
     if (!quer.equals(montada)) {
       montada = quer;
       visor = null;
       painel = null;
+      fichas = null;
       setContentView(montar());
     }
     if (painel != null) painel.conferir();
@@ -178,6 +191,10 @@ public final class Tela extends Activity {
     if (extra.startsWith("painel")) {
       painel = new Painel(this, central, extra);
       return painel.montar();
+    }
+    if (extra.startsWith("fichas")) {
+      fichas = new Fichas(this, central, extra);
+      return fichas.montar();
     }
     switch (central.fase) {
       case LOGIN: return telaLogin(extra.equals("convite"));
@@ -467,6 +484,7 @@ public final class Tela extends Activity {
     lista = caixa(LinearLayout.VERTICAL);
     listaPronta = "";
     dentro.addView(avisos);
+    if (Fichas.podeAbrir(central.eu)) dentro.addView(botao("Fichas, prisões e multas", false, () -> irPara("fichas")), medida(CHEIO, CABE, 0, 10));
     dentro.addView(lista);
     rola.addView(dentro);
 
