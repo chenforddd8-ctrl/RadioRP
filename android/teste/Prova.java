@@ -1,0 +1,196 @@
+package br.com.radiorp;
+
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.app.UiAutomation;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.util.function.BooleanSupplier;
+import org.json.JSONObject;
+
+/**
+ * Usa o app em um celular virtual, com o servidor no computador e uma pessoa no "PC" que repete tudo o que ouve.
+ * Só entra no APK de teste. Veja celular.mjs.
+ */
+public final class Prova extends Instrumentation {
+  private final StringBuilder relato = new StringBuilder();
+  private Central c;
+  private UiAutomation ui;
+
+  @Override
+  public void onCreate(Bundle b) {
+    super.onCreate(b);
+    start();
+  }
+
+  @Override
+  public void onStart() {
+    Bundle r = new Bundle();
+    int codigo = Activity.RESULT_OK;
+    try {
+      provar();
+      relato.append("TUDO CERTO\n");
+    } catch (Throwable e) {
+      codigo = Activity.RESULT_CANCELED;
+      relato.append("FALHA ").append(e).append('\n');
+      if (c != null) relato.append("estado: fase=").append(c.fase).append(" ligado=").append(c.ligado).append(" canal=").append(c.principal).append(" tx=").append(c.tx).append(" ").append(c.estado()).append('\n');
+      for (StackTraceElement s : e.getStackTrace()) if (s.getClassName().startsWith("br.com")) relato.append("  em ").append(s).append('\n');
+      foto("falha");
+    }
+    r.putString("stream", relato.toString());
+    finish(codigo, r);
+  }
+
+  private void provar() throws Exception {
+    ui = getUiAutomation();
+    AccessibilityServiceInfo i = ui.getServiceInfo();
+    i.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+    ui.setServiceInfo(i);
+    getTargetContext().getSharedPreferences("radio", 0).edit().clear().putString("servidor", "http://10.0.2.2:3000").commit();
+    getTargetContext().startActivity(new Intent(getTargetContext(), Tela.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    runOnMainSync(() -> c = Central.de(getTargetContext()));
+    espera(() -> c.fase == Central.Fase.LOGIN && no("Entrar no rádio") != null, "tela de entrada");
+    foto("1-entrada");
+
+    String[] erro = {null};
+    runOnMainSync(() -> c.abrirSessao("/api/entrar", dados("errada-1234"), m -> erro[0] = m));
+    espera(() -> erro[0] != null, "recusar senha errada");
+    runOnMainSync(() -> c.abrirSessao("/api/entrar", dados("teste1234"), m -> erro[0] = "erro ao entrar: " + m));
+    espera(() -> c.ligado && !c.canais.isEmpty(), "entrar e receber os canais; " + erro[0]);
+    runOnMainSync(() -> {
+      for (JSONObject x : c.canais) if (x.optString("nome").equals("Geral")) c.escolherPrincipal(x.optLong("id"));
+    });
+    espera(() -> c.estado() == Central.Estado.LIVRE, "entrar no canal");
+    Thread.sleep(800);
+    foto("2-radio");
+    ok("Entra na conta e no canal");
+
+    // Daqui em diante o app fica atrás, como com um jogo aberto.
+    comando("input keyevent KEYCODE_HOME");
+    Thread.sleep(1_500);
+    Rect b = no("Segure para falar no rádio");
+    if (b == null) throw new IllegalStateException("o botão flutuante não apareceu");
+    foto("3-flutuante");
+    ok("Botão flutuante aparece por cima dos outros apps");
+
+    Microfone.fonteDeTeste = new Som();
+    segurar(b, 2_500);
+    espera(() -> c.tx == Central.Tx.TRANSMITINDO, "transmitir pelo botão flutuante");
+    Thread.sleep(500);
+    foto("4-falando");
+    espera(() -> c.tx == Central.Tx.NADA, "parar ao soltar");
+    ok("Segurar fala, soltar para");
+
+    // A pessoa do PC repete o que ouviu. Se o som voltar certo, comprimir, enviar, receber e tocar funcionam.
+    espera(() -> c.estado() == Central.Estado.RECEBENDO, "ouvir a resposta");
+    float[] maior = {0};
+    int[] blocos = {0};
+    long fim = System.currentTimeMillis() + 3_500;
+    boolean fotografou = false;
+    while (System.currentTimeMillis() < fim) {
+      float n = c.saida.nivel;
+      maior[0] = Math.max(maior[0], n);
+      if (n > 0.2f) blocos[0]++;
+      if (n > 0.2f && !fotografou) {
+        fotografou = true;
+        foto("5-recebendo");
+      }
+      Thread.sleep(20);
+    }
+    if (maior[0] < 0.3f || maior[0] > 0.9f || blocos[0] < 30) throw new IllegalStateException("som que voltou: pico " + maior[0] + ", " + blocos[0] + " leituras");
+    espera(() -> c.estado() == Central.Estado.LIVRE, "canal livre");
+    ok("A voz do celular vai ao PC, volta e toca (pico " + maior[0] + ")");
+
+    Microfone.fonteDeTeste = null;
+    segurar(b, 1_500);
+    espera(() -> c.tx == Central.Tx.TRANSMITINDO, "abrir o microfone de verdade com o app atrás");
+    espera(() -> c.tx == Central.Tx.NADA, "fechar o microfone");
+    ok("O microfone do aparelho abre com o app atrás");
+
+    runOnMainSync(c::pausar);
+    espera(() -> no("Segure para falar no rádio") == null && !c.ligado, "desligar pela notificação");
+    ok("Sair do rádio desliga tudo");
+  }
+
+  private static JSONObject dados(String senha) {
+    return Central.obj("usuario", "pm1", "senha", senha, "manter", true);
+  }
+  private void ok(String s) {
+    relato.append("OK    ").append(s).append('\n');
+  }
+  private void espera(BooleanSupplier f, String o) throws InterruptedException {
+    long fim = System.currentTimeMillis() + 20_000;
+    boolean[] r = {false};
+    for (;;) {
+      runOnMainSync(() -> r[0] = f.getAsBoolean());
+      if (r[0]) return;
+      if (System.currentTimeMillis() > fim) throw new IllegalStateException("não aconteceu: " + o);
+      Thread.sleep(40);
+    }
+  }
+  private void segurar(Rect b, int ms) {
+    new Thread(() -> comando("input swipe " + b.centerX() + " " + b.centerY() + " " + b.centerX() + " " + b.centerY() + " " + ms)).start();
+  }
+  private void comando(String s) {
+    try (ParcelFileDescriptor p = ui.executeShellCommand(s); FileInputStream i = new FileInputStream(p.getFileDescriptor())) {
+      byte[] d = new byte[4_096];
+      while (i.read(d) > 0) ;
+    } catch (java.io.IOException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+  /** Procura em todas as janelas pelo texto ou pela descrição. */
+  private Rect no(String t) {
+    for (AccessibilityWindowInfo w : ui.getWindows()) {
+      Rect r = no(w.getRoot(), t);
+      if (r != null) return r;
+    }
+    return null;
+  }
+  private static Rect no(AccessibilityNodeInfo n, String t) {
+    if (n == null) return null;
+    if (t.contentEquals(n.getText() == null ? "" : n.getText()) || t.contentEquals(n.getContentDescription() == null ? "" : n.getContentDescription())) {
+      Rect r = new Rect();
+      n.getBoundsInScreen(r);
+      return r;
+    }
+    for (int i = 0; i < n.getChildCount(); i++) {
+      Rect r = no(n.getChild(i), t);
+      if (r != null) return r;
+    }
+    return null;
+  }
+  private void foto(String nome) {
+    try (FileOutputStream f = new FileOutputStream(new File(getTargetContext().getExternalFilesDir(null), nome + ".png"))) {
+      Bitmap b = ui.takeScreenshot();
+      if (b != null) b.compress(Bitmap.CompressFormat.PNG, 100, f);
+    } catch (Exception e) {
+      relato.append("foto ").append(nome).append(": ").append(e).append('\n');
+    }
+  }
+
+  /** Um tom de 440 Hz no lugar do microfone, no ritmo certo. */
+  private static final class Som implements Microfone.Fonte {
+    private int n;
+    private final long inicio = System.nanoTime();
+
+    @Override
+    public boolean ler(short[] d) {
+      for (int k = 0; k < d.length; k++, n++) d[k] = (short) (Math.sin(2 * Math.PI * 440 * n / Microfone.TAXA) * 16_000);
+      long falta = inicio + n * 1_000_000_000L / Microfone.TAXA - System.nanoTime();
+      if (falta > 0) java.util.concurrent.locks.LockSupport.parkNanos(falta);
+      return true;
+    }
+    @Override
+    public void fechar() {}
+  }
+}

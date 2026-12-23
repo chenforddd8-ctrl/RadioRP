@@ -4,7 +4,7 @@ Rádio comunicador para Windows, feito para roleplay policial em jogos. É ficç
 
 O sistema tem duas partes:
 
-- **O app**, que cada jogador instala no PC.
+- **O app**, que cada jogador instala no PC ou no celular Android.
 - **O servidor**, que fica ligado na internet e une todo mundo. Ele roda de graça na Cloudflare, sem cartão e sem deixar nenhum PC ligado.
 
 ## Por onde começar
@@ -131,6 +131,15 @@ A pessoa baixa **Radio-RP-Instalador.exe** e instala. O Windows vai mostrar um a
 4. Essa pessoa entra, abre **Corporação > Canais**, cria os canais e depois, em **Convites**, gera os códigos.
 5. Os membros abrem o app, clicam em **Tenho um convite** e se cadastram.
 
+### 4.5 App de Android (só uma vez)
+
+1. Crie o segredo da assinatura: **Settings > Secrets and variables > Actions > New repository secret**. Nome: `ANDROID_CHAVE`. Valor: todo o conteúdo do arquivo `CHAVE-DO-ANDROID.txt`.
+2. Abra **Actions > Publicar Android > Run workflow**. O GitHub testa o app em dois celulares virtuais e coloca o `Radio-RP.apk` na versão mais nova.
+
+Daqui em diante ele roda sozinho depois de cada **Publicar versão**.
+
+**Guarde o arquivo da chave e nunca envie para o GitHub.** Sem ele, quem já instalou não consegue atualizar: teria que desinstalar e instalar de novo. Criar corporações, canais e convites continua sendo no PC.
+
 Prefere gerar o instalador no seu PC? Dê dois cliques em **GERAR-INSTALADOR.cmd** e informe o endereço do servidor. Esse instalador funciona, mas **não se atualiza sozinho**.
 
 ---
@@ -210,6 +219,7 @@ Este é o teste que só você consegue fazer. Depois da Parte 4:
 
 - `apps/server`: um Cloudflare Worker com um Durable Object, que guarda o banco (SQLite) e repassa a voz por WebSocket. As migrações ficam em `src/db.ts`.
 - `apps/desktop`: Electron, React e Vite. A janela não tem privilégios; o que ela pode pedir está em `src/ponte.ts`.
+- `android`: app nativo em Java, sem bibliotecas. `build.mjs` monta o APK, `testar.mjs` conversa com a conexão do PC e `celular.mjs` usa o app em um celular virtual.
 - `packages/shared`: tipos, validações (zod) e o cliente da conexão, usados pelos dois lados.
 - `wrangler.jsonc`: configuração da Cloudflare.
 

@@ -5,17 +5,18 @@
 # Rádio RP
 
 **O rádio comunicador da sua corporação no roleplay.**<br>
-Segure a tecla, fale, solte. Funciona com o jogo aberto.
+Segure, fale, solte. Funciona com o jogo aberto, no computador e no Android.
 
 <a href="https://github.com/chenforddd8-ctrl/RadioRP/releases/latest/download/Radio-RP-Instalador.exe"><img src="docs/baixar.svg" width="340" alt="Baixar para Windows"></a>
+<a href="https://github.com/chenforddd8-ctrl/RadioRP/releases/latest/download/Radio-RP.apk"><img src="docs/baixar-android.svg" width="340" alt="Baixar para Android"></a>
 
-Grátis · Windows 10 e 11 (64 bits) · [O que mudou em cada versão](https://github.com/chenforddd8-ctrl/RadioRP/releases)
+Grátis · Windows 10 e 11 (64 bits) · Android 10 ou mais novo · [O que mudou em cada versão](https://github.com/chenforddd8-ctrl/RadioRP/releases)
 
 <img src="docs/recebendo.png" width="860" alt="Tela do rádio recebendo a transmissão do Sargento Almeida no canal Geral">
 
 </div>
 
-## Como instalar
+## Como instalar no computador
 
 1. **Baixe** pelo botão acima e abra o arquivo.
 2. Se aparecer **"O Windows protegeu o computador"**, clique em **Mais informações** e depois em **Executar assim mesmo**. O aviso aparece porque o app não tem assinatura digital, que é paga.
@@ -23,6 +24,16 @@ Grátis · Windows 10 e 11 (64 bits) · [O que mudou em cada versão](https://gi
 4. Entre em um canal e **segure Caps Lock para falar**. Dá para trocar a tecla em **Configurações**.
 
 Depois de instalado, o app baixa as próximas versões sozinho.
+
+## Como instalar no Android
+
+1. **Baixe** pelo botão "Baixar para Android" e abra o arquivo.
+2. O celular vai pedir para **permitir a instalação de apps desta fonte**. Permita e volte. Se o Play Protect avisar que não conhece o app, escolha **instalar mesmo assim**.
+3. Abra o Rádio RP, toque em **Tenho um convite** e digite o código da sua corporação.
+4. Toque em **Liberar microfone** e em **Liberar botão flutuante**.
+5. Entre em um canal e abra o jogo. O botão fica por cima dele: **segure para falar**. Para mudar de lugar, arraste a etiqueta que fica em cima do botão.
+
+A conta é a mesma do computador, mas só fica ligada em um aparelho por vez. Quando sair versão nova, o app avisa e abre o download.
 
 ## O que ele faz
 
@@ -46,6 +57,8 @@ Depois de instalado, o app baixa as próximas versões sozinho.
 
 - **A tecla não funciona dentro do jogo:** se o jogo roda como administrador, abra o Rádio RP como administrador também.
 - **O microfone não funciona:** em **Configurações**, clique em **Abrir permissões do Windows** e libere o microfone.
+- **No Android, o botão flutuante não libera:** abra os detalhes do app, toque nos três pontinhos no canto e em **Permitir configurações restritas**. Depois tente de novo.
+- **No Android, o rádio cai sozinho:** nos detalhes do app, entre em **Bateria** e escolha **Sem restrições**.
 - **Não tem convite:** peça ao administrador da sua corporação.
 
 ---

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">Rádio RP</string>
+  <color name="fundo_icone">#1a1e23</color>
+  <style name="Tema" parent="@android:style/Theme.Material.NoActionBar">
+    <item name="android:windowBackground">#13161a</item>
+    <item name="android:colorBackground">#1a1e23</item>
+    <item name="android:statusBarColor">#1a1e23</item>
+    <item name="android:navigationBarColor">#13161a</item>
+    <item name="android:colorAccent">#3ecf8e</item>
+  </style>
+</resources>
