@@ -1,113 +1,74 @@
-import { ConnectionQuality, ConnectionState, Room, RoomEvent, Track } from 'livekit-client';
-import type { AcessoVoz } from '@radio/shared';
 import type { Audio } from './audio';
 
-interface Sala {
-  room: Room;
-  principal: boolean;
-  publicando: boolean;
+/** Existe no Chromium, mas ainda não nos tipos do TypeScript. */
+declare class MediaStreamTrackProcessor {
+  constructor(op: { track: MediaStreamTrack });
+  readonly readable: ReadableStream<AudioData>;
 }
-const idDe = (identidade: string) => Number(identidade.replace('u-', ''));
 
-/** Conexões de voz com o LiveKit: uma sala por canal. Só a do canal principal publica áudio. */
-export class Voz {
-  private salas = new Map<number, Sala>();
+/** Transforma o microfone em pedacinhos de 40 ms de som comprimido (Opus), só enquanto a pessoa está com a vez. */
+export class Transmissor {
+  private codificador: AudioEncoder | null = null;
+  private falando = false;
+  private inicio = false;
+  private enviar: (inicio: boolean, som: Uint8Array) => void = () => {};
 
   constructor(
-    private audio: Audio,
-    private ao: {
-      mudou: () => void;
-      /** Uma sala caiu de vez; é preciso pedir um acesso novo ao servidor. */
-      caiu: () => void;
-      detentor: (canalId: number) => number | null;
-    },
-  ) {}
-
-  conectada(canalId: number) {
-    return this.salas.get(canalId)?.room.state === ConnectionState.Connected;
-  }
-  prontaParaFalar(canalId: number) {
-    return this.conectada(canalId) && !!this.salas.get(canalId)?.publicando;
-  }
-  qualidade(canalId: number): ConnectionQuality {
-    return this.salas.get(canalId)?.room.localParticipant.connectionQuality ?? ConnectionQuality.Unknown;
+    audio: Audio,
+    private aoFalhar: () => void,
+  ) {
+    void this.ler(new MediaStreamTrackProcessor({ track: audio.faixaTransmissao() }).readable.getReader());
   }
 
-  /** Deixa conectadas exatamente as salas da lista. Rejeita se alguma não conectar. */
-  async sincronizar(principal: number | null, acessos: AcessoVoz[]) {
-    for (const [id, s] of [...this.salas]) {
-      const a = acessos.find((x) => x.canalId === id);
-      const viva = s.room.state !== ConnectionState.Disconnected;
-      if (!a || !viva || s.principal !== (id === principal)) await this.sair(id);
+  private async ler(leitor: ReadableStreamDefaultReader<AudioData>) {
+    for (;;) {
+      const { value, done } = await leitor.read();
+      if (done) return;
+      try {
+        if (this.falando && this.codificador?.state === 'configured') this.codificador.encode(value);
+      } finally {
+        value.close();
+      }
     }
-    await Promise.all(acessos.filter((a) => !this.salas.has(a.canalId)).map((a) => this.entrar(a, a.canalId === principal)));
-    this.ao.mudou();
   }
 
-  private async entrar(a: AcessoVoz, principal: boolean) {
-    const room = new Room({
-      stopLocalTrackOnUnpublish: true,
-      disconnectOnPageLeave: true,
-      publishDefaults: { dtx: true, red: true, audioPreset: { maxBitrate: 32_000 }, stopMicTrackOnMute: false },
+  comecar(enviar: (inicio: boolean, som: Uint8Array) => void) {
+    this.enviar = enviar;
+    this.inicio = true;
+    this.codificador?.close();
+    const c = new AudioEncoder({
+      output: (p) => {
+        if (this.codificador !== c) return;
+        const som = new Uint8Array(p.byteLength);
+        p.copyTo(som);
+        this.enviar(this.inicio, som);
+        this.inicio = false;
+      },
+      error: () => {
+        if (this.codificador !== c) return;
+        this.codificador = null;
+        this.falando = false;
+        this.aoFalhar();
+      },
     });
-    const s: Sala = { room, principal, publicando: false };
-    this.salas.set(a.canalId, s);
-    const valida = () => this.salas.get(a.canalId) === s;
-
-    room
-      .on(RoomEvent.TrackSubscribed, (t, _pub, p) => {
-        if (t.kind !== Track.Kind.Audio || !valida()) return;
-        this.audio.adicionarVoz(a.canalId, idDe(p.identity), t.mediaStreamTrack);
-        this.audio.liberarVoz(a.canalId, this.ao.detentor(a.canalId));
-      })
-      .on(RoomEvent.TrackUnsubscribed, (_t, _pub, p) => valida() && this.audio.removerVoz(a.canalId, idDe(p.identity)))
-      .on(RoomEvent.ParticipantDisconnected, (p) => valida() && this.audio.removerVoz(a.canalId, idDe(p.identity)))
-      .on(RoomEvent.ParticipantPermissionsChanged, (_ant, p) => {
-        if (p === room.localParticipant && valida()) void this.publicar(s).catch(() => {});
-      })
-      .on(RoomEvent.ConnectionQualityChanged, (_q, p) => p === room.localParticipant && this.ao.mudou())
-      .on(RoomEvent.ConnectionStateChanged, () => valida() && this.ao.mudou())
-      .on(RoomEvent.Disconnected, () => {
-        if (!valida()) return;
-        this.salas.delete(a.canalId);
-        this.audio.removerCanal(a.canalId);
-        this.ao.mudou();
-        this.ao.caiu();
-      });
-
-    try {
-      await room.connect(a.url, a.token, { autoSubscribe: true });
-      if (valida()) await this.publicar(s);
-    } catch (e) {
-      if (valida()) this.salas.delete(a.canalId);
-      this.audio.removerCanal(a.canalId);
-      await room.disconnect();
-      throw e;
-    }
+    this.codificador = c;
+    c.configure({
+      codec: 'opus',
+      sampleRate: 48_000,
+      numberOfChannels: 1,
+      bitrate: 24_000,
+      opus: { frameDuration: 40_000, application: 'voip', signal: 'voice' },
+    } as AudioEncoderConfig);
+    this.falando = true;
   }
 
-  private async publicar(s: Sala) {
-    const p = s.room.localParticipant;
-    const pode = s.principal && !!p.permissions?.canPublish;
-    if (pode && p.trackPublications.size === 0) {
-      await p.publishTrack(this.audio.faixaTransmissao(), { source: Track.Source.Microphone, name: 'radio' });
-      s.publicando = true;
-    } else if (!pode) {
-      s.publicando = false;
-      for (const pub of [...p.trackPublications.values()]) if (pub.track) await p.unpublishTrack(pub.track);
-    }
-    this.ao.mudou();
-  }
-
-  async sair(canalId: number) {
-    const s = this.salas.get(canalId);
-    if (!s) return;
-    this.salas.delete(canalId); // antes de desconectar, para não ser tratado como queda
-    this.audio.removerCanal(canalId);
-    await s.room.disconnect();
-  }
-  async sairDeTudo() {
-    await Promise.all([...this.salas.keys()].map((id) => this.sair(id)));
-    this.ao.mudou();
+  /** Para na hora. A promessa termina quando o último pedaço já captado foi enviado. */
+  async terminar() {
+    this.falando = false;
+    const c = this.codificador;
+    if (c?.state !== 'configured') return;
+    await c.flush().catch(() => {});
+    if (this.codificador === c) this.codificador = null;
+    if ((c.state as string) !== 'closed') c.close();
   }
 }

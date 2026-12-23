@@ -45,7 +45,7 @@ try {
   }
   else {
     if (-not $env:RADIO_SERVER_URL) {
-      $env:RADIO_SERVER_URL = Read-Host 'Endereço do seu servidor (ex.: https://radio.seudominio.com)'
+      $env:RADIO_SERVER_URL = Read-Host 'Endereço do seu servidor (ex.: https://radiorp.seu-nome.workers.dev)'
     }
     npm.cmd run instalador --silent
     if ($LASTEXITCODE) { throw 'Não foi possível gerar o instalador. Leia a mensagem acima.' }

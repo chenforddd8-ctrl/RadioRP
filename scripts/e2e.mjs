@@ -1,4 +1,4 @@
-// Teste de ponta a ponta: duas janelas reais do app, voz real pelo LiveKit e microfone simulado.
+// Teste de ponta a ponta: duas janelas reais do app, voz real pelo servidor e microfone simulado.
 // Uso: npm run e2e   (ou, para testar o app instalado: APP_EXE="C:\...\Radio RP.exe" npm run e2e)
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -113,7 +113,7 @@ try {
   mkdirSync(FOTOS, { recursive: true });
   const wav = join(LOCAL, 'e2e', 'fala.wav');
   gravarWav(wav);
-  servicos = await subir({ banco: join(LOCAL, 'e2e', 'radio.db'), log: process.env.VERBOSO ? 'inherit' : 'ignore' });
+  servicos = await subir({ banco: join(LOCAL, 'e2e', 'dados') });
   const api = async (token, metodo, caminho, corpo) => {
     const r = await fetch(servicos.url + caminho, {
       method: metodo,
@@ -255,11 +255,11 @@ try {
     await b.p.locator('.faixa-emergencia').waitFor({ state: 'detached' });
   });
   await passo('Queda de internet: mostra SEM CONEXÃO e volta sozinho ao canal, com voz', async () => {
-    await Promise.all([servicos.parar('api'), servicos.parar('voz')]);
+    await servicos.parar();
     await Promise.all([estado(a.p, 'SEM CONEXÃO', 12_000), estado(b.p, 'SEM CONEXÃO', 12_000)]);
     await a.p.screenshot({ path: join(FOTOS, 'sem-conexao.png') });
     await dormir(1500);
-    await Promise.all([servicos.religar('api'), servicos.religar('voz')]);
+    await servicos.religar();
     const t = Date.now();
     await Promise.all([a, b].map((x) => x.p.locator('.canal.atual').filter({ hasText: 'Geral' }).waitFor({ timeout: 25_000 })));
     await Promise.all([a, b].map((x) => x.p.locator('.sinal[data-voz="true"]').waitFor({ timeout: 25_000 })));
@@ -315,7 +315,7 @@ try {
   });
 } finally {
   await Promise.all([a, b].map((x) => x?.fechar()));
-  await servicos?.pararTudo();
+  await servicos?.parar();
 }
 const ok = resultados.filter(Boolean).length;
 console.log(`\n${ok} de ${resultados.length} passaram em ${Math.round((Date.now() - t0) / 1000)} s`);

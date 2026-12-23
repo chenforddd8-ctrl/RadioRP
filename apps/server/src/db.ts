@@ -1,7 +1,3 @@
-import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-
 /** Cada item é uma versão do banco. Nunca edite um item já publicado: acrescente outro no fim. */
 const MIGRACOES: string[] = [
   `
@@ -89,56 +85,54 @@ const MIGRACOES: string[] = [
   );
   CREATE INDEX registro_corp ON registro (corp_id, id);
   `,
+  `
+  CREATE TABLE tentativas (
+    chave TEXT PRIMARY KEY,
+    n INTEGER NOT NULL,
+    ate INTEGER NOT NULL
+  );
+  `,
 ];
 
-type Valor = string | number | null;
+export type Valor = string | number | null;
+
+/** O mínimo que o rádio precisa de um SQLite: o da Cloudflare (worker.ts) ou o do Node (testes). */
+export interface Motor {
+  todos(sql: string, p: Valor[]): unknown[];
+  /** Roda vários comandos de uma vez, sem parâmetros. */
+  lote(sql: string): void;
+  transacao<T>(fn: () => T): T;
+}
 
 export class Banco {
-  readonly raw: DatabaseSync;
-
-  constructor(caminho: string) {
-    if (caminho !== ':memory:') mkdirSync(dirname(caminho), { recursive: true });
-    this.raw = new DatabaseSync(caminho);
-    this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
-    this.migrar();
-  }
-
-  private migrar() {
-    const versao = this.um<{ user_version: number }>('PRAGMA user_version')!.user_version;
+  constructor(private motor: Motor) {
+    motor.lote('CREATE TABLE IF NOT EXISTS versao (n INTEGER NOT NULL)');
+    const versao = this.versao;
     if (versao > MIGRACOES.length) throw new Error('O banco é de uma versão mais nova do servidor. Atualize o servidor.');
-    for (let i = versao; i < MIGRACOES.length; i++) {
+    for (let i = versao; i < MIGRACOES.length; i++)
       this.transacao(() => {
-        this.raw.exec(MIGRACOES[i]);
-        this.raw.exec(`PRAGMA user_version = ${i + 1}`);
+        motor.lote(MIGRACOES[i]);
+        motor.lote(`DELETE FROM versao; INSERT INTO versao (n) VALUES (${i + 1});`);
       });
-    }
+  }
+  get versao() {
+    return this.um<{ n: number }>('SELECT n FROM versao')?.n ?? 0;
   }
 
   um<T>(sql: string, ...p: Valor[]): T | undefined {
-    return this.raw.prepare(sql).get(...p) as T | undefined;
+    return this.motor.todos(sql, p)[0] as T | undefined;
   }
   todos<T>(sql: string, ...p: Valor[]): T[] {
-    return this.raw.prepare(sql).all(...p) as T[];
+    return this.motor.todos(sql, p) as T[];
   }
-  exec(sql: string, ...p: Valor[]): { id: number; mudou: number } {
-    const r = this.raw.prepare(sql).run(...p);
-    return { id: Number(r.lastInsertRowid), mudou: Number(r.changes) };
+  exec(sql: string, ...p: Valor[]): void {
+    this.motor.todos(sql, p);
+  }
+  /** Insere e devolve o número da linha nova. */
+  inserir(sql: string, ...p: Valor[]): number {
+    return Number(this.um<{ id: number }>(`${sql} RETURNING id`, ...p)!.id);
   }
   transacao<T>(fn: () => T): T {
-    this.raw.exec('BEGIN IMMEDIATE');
-    try {
-      const r = fn();
-      this.raw.exec('COMMIT');
-      return r;
-    } catch (e) {
-      this.raw.exec('ROLLBACK');
-      throw e;
-    }
-  }
-  get aberto() {
-    return this.raw.isOpen;
-  }
-  fechar() {
-    this.raw.close();
+    return this.motor.transacao(fn);
   }
 }

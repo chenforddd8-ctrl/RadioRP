@@ -10,8 +10,21 @@ interface CanalAudio {
   passaBaixa: BiquadFilterNode;
   distorcao: WaveShaperNode;
   volume: GainNode;
-  vozes: Map<number, { elemento: HTMLAudioElement; fonte: MediaStreamAudioSourceNode; portao: GainNode }>;
+  vozes: Map<number, Voz>;
 }
+/** Uma voz chegando: os pedaços são decodificados e tocados em fila, um colado no outro. */
+interface Voz {
+  decodificador: AudioDecoder | null;
+  portao: GainNode;
+  /** Quando o próximo pedaço deve tocar, no relógio do som. */
+  proximo: number;
+  fila: Set<AudioBufferSourceNode>;
+  pedacos: number;
+}
+/** Folga antes de tocar, para a internet poder oscilar sem picotar a fala. */
+const FOLGA_S = 0.14;
+/** Se a fila passar disto, os pedaços novos são pulados até ela esvaziar. */
+const ATRASO_MAX_S = 1;
 
 export class Audio {
   readonly ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48_000 });
@@ -42,6 +55,8 @@ export class Audio {
     this.sons.connect(limite);
     limite.connect(this.ctx.destination);
 
+    this.saidaMic.channelCount = 1;
+    this.saidaMic.channelCountMode = 'explicit';
     this.medidorMic.fftSize = 1024;
     this.portaoMic.gain.value = 0;
     this.portaoMic.connect(this.saidaMic);
@@ -52,7 +67,7 @@ export class Audio {
   // ---------------------------------------------------------------- Microfone
   /** Faixa que vai para a rede. Fora do PTT ela só carrega silêncio. */
   faixaTransmissao(): MediaStreamTrack {
-    return this.saidaMic.stream.getAudioTracks()[0].clone();
+    return this.saidaMic.stream.getAudioTracks()[0];
   }
   get microfonePronto() {
     return this.micStream?.getAudioTracks()[0]?.readyState === 'live';
@@ -168,28 +183,62 @@ export class Audio {
     this.efeito = { ligado, intensidade };
     for (const c of this.canais.values()) this.ligarEfeito(c);
   }
-  adicionarVoz(canalId: number, usuarioId: number, faixa: MediaStreamTrack) {
-    this.removerVoz(canalId, usuarioId);
-    const stream = new MediaStream([faixa]);
-    // O Chromium só entrega áudio WebRTC ao AudioContext se a faixa também estiver em um elemento (mudo).
-    const elemento = document.createElement('audio');
-    elemento.muted = true;
-    elemento.srcObject = stream;
-    void elemento.play().catch(() => {});
-    const fonte = this.ctx.createMediaStreamSource(stream);
-    const portao = this.ctx.createGain();
-    portao.gain.value = 0;
+  receberVoz(canalId: number, usuarioId: number, inicio: boolean, som: Uint8Array) {
     const c = this.canal(canalId);
-    fonte.connect(portao).connect(c.entrada);
-    c.vozes.set(usuarioId, { elemento, fonte, portao });
+    let v = c.vozes.get(usuarioId);
+    if (!v) {
+      const portao = this.ctx.createGain();
+      portao.connect(c.entrada);
+      v = { decodificador: null, portao, proximo: 0, fila: new Set(), pedacos: 0 };
+      c.vozes.set(usuarioId, v);
+    }
+    if (inicio || v.decodificador?.state !== 'configured') this.novoDecodificador(v);
+    v.decodificador!.decode(new EncodedAudioChunk({ type: 'key', timestamp: v.pedacos++ * 40_000, data: som }));
   }
-  removerVoz(canalId: number, usuarioId: number) {
+  private novoDecodificador(v: Voz) {
+    // O anterior ainda pode ter o fim da fala passada para entregar.
+    const velho = v.decodificador;
+    if (velho?.state === 'configured') void velho.flush().then(() => velho.close(), () => {});
+    v.decodificador = new AudioDecoder({ output: (d) => this.enfileirar(v, d), error: () => {} });
+    v.decodificador.configure({ codec: 'opus', sampleRate: 48_000, numberOfChannels: 1 });
+  }
+  private enfileirar(v: Voz, d: AudioData) {
+    const b = this.ctx.createBuffer(1, d.numberOfFrames, d.sampleRate);
+    d.copyTo(b.getChannelData(0), { planeIndex: 0, format: 'f32-planar' });
+    d.close();
+    const agora = this.ctx.currentTime;
+    if (v.proximo < agora + 0.005) v.proximo = agora + FOLGA_S;
+    if (v.proximo - agora > ATRASO_MAX_S) return;
+    const f = this.ctx.createBufferSource();
+    f.buffer = b;
+    f.connect(v.portao);
+    f.onended = () => void v.fila.delete(f);
+    f.start(v.proximo);
+    v.proximo += b.duration;
+    v.fila.add(f);
+  }
+  private calar(v: Voz) {
+    for (const f of v.fila) (f.stop(), f.disconnect());
+    v.fila.clear();
+    v.proximo = 0;
+  }
+  /** Quanto falta tocar do que já chegou neste canal, em segundos. */
+  restante(canalId: number): number {
+    let r = 0;
+    for (const v of this.canais.get(canalId)?.vozes.values() ?? []) r = Math.max(r, v.proximo - this.ctx.currentTime);
+    return r;
+  }
+  private removerVoz(canalId: number, usuarioId: number) {
     const v = this.canais.get(canalId)?.vozes.get(usuarioId);
     if (!v) return;
-    v.fonte.disconnect();
+    this.calar(v);
+    if (v.decodificador && v.decodificador.state !== 'closed') v.decodificador.close();
     v.portao.disconnect();
-    v.elemento.srcObject = null;
     this.canais.get(canalId)!.vozes.delete(usuarioId);
+  }
+  /** Desmonta os canais que não estão na lista. */
+  manterCanais(ids: number[]) {
+    for (const id of [...this.canais.keys()]) if (!ids.includes(id)) this.removerCanal(id);
   }
   removerCanal(canalId: number) {
     const c = this.canais.get(canalId);
@@ -198,16 +247,10 @@ export class Audio {
     for (const n of [c.entrada, c.passaAlta, c.passaBaixa, c.distorcao, c.volume]) n.disconnect();
     this.canais.delete(canalId);
   }
-  /** Só quem o servidor confirmou é ouvido; todos os outros ficam com o portão fechado. */
+  /** Só quem o servidor confirmou é ouvido. Quando a vez passa para outra pessoa, a anterior é cortada na hora. */
   liberarVoz(canalId: number, detentor: number | null) {
-    const t = this.ctx.currentTime;
-    for (const [uid, v] of this.canais.get(canalId)?.vozes ?? []) {
-      const g = v.portao.gain;
-      g.cancelScheduledValues(t);
-      if (uid === detentor) g.setTargetAtTime(1, t, 0.005);
-      // Ao terminar, espera o resto da última palavra, que ainda está chegando pela rede.
-      else g.setTargetAtTime(0, detentor === null ? t + 0.25 : t, 0.01);
-    }
+    if (detentor === null) return; // quem terminou de falar: o que já chegou toca até o fim
+    for (const [uid] of [...(this.canais.get(canalId)?.vozes ?? [])]) if (uid !== detentor) this.removerVoz(canalId, uid);
   }
 
   // ---------------------------------------------------------------- Volumes e saída
@@ -230,8 +273,9 @@ export class Audio {
   }
 
   // ---------------------------------------------------------------- Sinais sonoros (sintetizados)
+  private atrasoSom = 0;
   private tom(freq: number, inicio: number, dur: number, vol = 0.3, tipo: OscillatorType = 'sine', ate = freq) {
-    const t = this.ctx.currentTime + inicio;
+    const t = this.ctx.currentTime + this.atrasoSom + inicio;
     const o = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     o.type = tipo;
@@ -245,8 +289,9 @@ export class Audio {
     o.start(t);
     o.stop(t + dur + 0.02);
   }
-  tocar(s: Som) {
+  tocar(s: Som, atraso = 0) {
     void this.ctx.resume();
+    this.atrasoSom = atraso;
     switch (s) {
       case 'inicio':
         this.tom(1050, 0, 0.055);

@@ -1,5 +1,5 @@
 // Percorre os painéis clicando como uma pessoa faria. Uso: node scripts/paineis.mjs
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOCAL, subir } from './servicos.mjs';
 import { abrirApp } from './janela.mjs';
@@ -8,8 +8,8 @@ const FOTOS = process.env.FOTOS || join(LOCAL, 'fotos');
 rmSync(join(LOCAL, 'paineis'), { recursive: true, force: true });
 mkdirSync(join(LOCAL, 'paineis'), { recursive: true });
 mkdirSync(FOTOS, { recursive: true });
-const s = await subir({ banco: join(LOCAL, 'paineis', 'radio.db') });
-const j = await abrirApp('teste-p', { servidor: 'http://192.168.99.99:1' }).catch(async (e) => (await s.pararTudo(), Promise.reject(e)));
+const s = await subir({ banco: join(LOCAL, 'paineis', 'dados') });
+const j = await abrirApp('teste-p', { servidor: 'http://192.168.99.99:1' }).catch(async (e) => (await s.parar(), Promise.reject(e)));
 const { p } = j;
 const foto = (n) => p.screenshot({ path: join(FOTOS, `${n}.png`) });
 const botao = (n) => p.getByRole('button', { name: n, exact: true });
@@ -132,6 +132,31 @@ try {
   await botao('Salvar').click();
   await dialogo().waitFor({ state: 'detached' });
 
+  etapa('Dono do servidor cria outro Administrador Geral com o código, baixa e restaura um backup');
+  await botao('Sair da conta').click();
+  await p.getByText('Configurações avançadas').click();
+  await botao('Sou o dono do servidor').click();
+  await p.getByLabel('Código do servidor').fill('codigo-de-teste-local');
+  await p.getByLabel('Nome de RP').fill('Dono');
+  await p.getByLabel('Usuário').fill('dono');
+  await p.getByLabel('Senha', { exact: true }).fill('senha-do-dono');
+  await p.getByLabel('Repita a senha').fill('senha-do-dono');
+  await botao('Salvar e entrar').click();
+  await botao('Painel geral').click();
+  await aba('Backup');
+  const copia = join(LOCAL, 'paineis', 'backup.json');
+  await j.app.evaluate(({ session }, destino) => session.defaultSession.once('will-download', (_e, i) => i.setSavePath(destino)), copia);
+  await botao('Baixar backup').click();
+  for (let i = 0; i < 100 && !existsSync(copia); i++) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 300));
+  await p.getByLabel('Restaurar de um arquivo').setInputFiles(copia);
+  await foto('backup');
+  await botao('Restaurar').click();
+  await p.getByLabel('Usuário').fill('gm.chefe');
+  await p.getByLabel('Senha').fill('minha-senha-9');
+  await botao('Entrar no rádio').click();
+  await botao('Corporação').click();
+
   etapa('Remove o membro com confirmação e consulta o registro');
   await aba('Membros');
   await p.getByRole('row', { name: /Farias/ }).getByRole('button', { name: 'Remover' }).click();
@@ -147,6 +172,6 @@ try {
   console.log(`FALHA em "${passo}": ${e.message.split('\n').slice(0, 6).join('\n   ')}`);
 } finally {
   await j.fechar();
-  await s.pararTudo();
+  await s.parar();
 }
 process.exit(falhou ? 1 : 0);

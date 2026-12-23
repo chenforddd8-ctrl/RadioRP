@@ -3,7 +3,7 @@ import type { Eu } from '@radio/shared';
 import { central, normalizarServidor, useCentral } from './central';
 import { Formulario, Marcar, Texto } from './ui';
 
-function Servidor() {
+function Servidor({ dono }: { dono: () => void }) {
   const { config } = useCentral();
   return (
     <details className="avancado">
@@ -13,17 +13,55 @@ function Servidor() {
         valor={config.servidor}
         mudar={(servidor) => void central.configurar({ servidor })}
         dica="Só mude se o administrador pedir."
-        exemplo="https://radio.seudominio.com"
+        exemplo="https://radiorp.seu-nome.workers.dev"
       />
       <button type="button" className="botao" onClick={() => void central.configurar({ servidor: window.radio.info.servidorPadrao })}>
         Usar o endereço padrão
+      </button>{' '}
+      <button type="button" className="botao" onClick={dono}>
+        Sou o dono do servidor
       </button>
     </details>
   );
 }
 
+function DonoDoServidor({ voltar }: { voltar: () => void }) {
+  const [codigo, setCodigo] = useState('');
+  const [usuario, setUsuario] = useState('');
+  const [nomeRp, setNomeRp] = useState('');
+  const [ident, setIdent] = useState('ADM-001');
+  const [senha, setSenha] = useState('');
+  const [repetir, setRepetir] = useState('');
+  return (
+    <div className="centro">
+      <div className="cartao">
+        <h1>Administrador Geral</h1>
+        <p>Para quem criou o servidor. Cria a sua conta ou, se ela já existe, troca a senha.</p>
+        <Formulario
+          texto="Salvar e entrar"
+          cancelar={voltar}
+          enviar={async () => {
+            if (senha !== repetir) throw new Error('As duas senhas estão diferentes. Digite de novo.');
+            await central.criarGeral({ codigo, usuario, senha, nomeRp, ident });
+          }}
+        >
+          <Texto rotulo="Código do servidor" valor={codigo} mudar={setCodigo} tipo="password" max={256} auto dica="É o segredo CODIGO_ADMIN que você criou na Cloudflare." />
+          <div className="dupla">
+            <Texto rotulo="Nome de RP" valor={nomeRp} mudar={setNomeRp} max={40} />
+            <Texto rotulo="Identificação" valor={ident} mudar={setIdent} max={16} />
+          </div>
+          <Texto rotulo="Usuário" valor={usuario} mudar={setUsuario} max={24} dica="Letras sem acento, números, ponto e hífen." />
+          <Texto rotulo="Senha" valor={senha} mudar={setSenha} tipo="password" dica="Pelo menos 8 caracteres." />
+          <Texto rotulo="Repita a senha" valor={repetir} mudar={setRepetir} tipo="password" />
+        </Formulario>
+      </div>
+    </div>
+  );
+}
+
 export function Login() {
   const { config } = useCentral();
+  const [dono, setDono] = useState(false);
   const [cadastro, setCadastro] = useState(false);
   const [usuario, setUsuario] = useState(config.ultimoUsuario);
   const [senha, setSenha] = useState('');
@@ -39,6 +77,7 @@ export function Login() {
     if (senha !== repetir) throw new Error('As duas senhas estão diferentes. Digite de novo.');
     return central.cadastrar({ codigo, usuario, senha, nomeRp, ident, manter });
   };
+  if (dono) return <DonoDoServidor voltar={() => setDono(false)} />;
   return (
     <div className="centro">
       <div className="cartao">
@@ -64,7 +103,7 @@ export function Login() {
           <Texto rotulo="Senha" valor={senha} mudar={setSenha} tipo="password" completar={cadastro ? 'new-password' : 'current-password'} dica={cadastro ? 'Pelo menos 8 caracteres.' : undefined} />
           {cadastro && <Texto rotulo="Repita a senha" valor={repetir} mudar={setRepetir} tipo="password" completar="new-password" />}
           <Marcar rotulo="Manter conectado neste computador" valor={manter} mudar={setManter} />
-          <Servidor />
+          <Servidor dono={() => setDono(true)} />
         </Formulario>
         {!cadastro && <p className="nota">Esqueceu a senha? O administrador da sua corporação pode gerar uma temporária.</p>}
       </div>

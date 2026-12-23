@@ -91,7 +91,6 @@ describe('Rádio pela conexão real', () => {
     await m.api(adm.token, 'POST', `/api/usuarios/${a.eu.id}/remover`, {});
     await ate(() => acesso);
     expect(acesso!.principal).toBeNull();
-    expect(m.midia.removidos).toContain(`${a.canalId}:${a.eu.id}`);
     expect(erroDe(await a.c.emitWithAck('vez:pedir', { canalId: a.canalId }))).toBe('FORA_DO_CANAL');
   });
 
@@ -105,13 +104,11 @@ describe('Rádio pela conexão real', () => {
     await m.api(adm.token, 'PATCH', `/api/canais/${a.canalId}`, { regras: [regra, { ...regra, usuarioId: a.eu.id, falar: false }] });
     await ate(() => perdeu);
     expect(perdeu).toBe('permissao');
-    expect(m.midia.falas).toEqual([`${a.canalId}:${a.eu.id}:false`]);
     expect(erroDe(await a.c.emitWithAck('vez:pedir', { canalId: a.canalId }))).toBe('SEM_FALA');
 
     await m.api(adm.token, 'PATCH', `/api/usuarios/${b.eu.id}`, { suspenso: true });
-    await ate(() => b.c.fim && b.c.disconnected);
+    await ate(() => b.c.fim && !b.c.connected);
     expect(b.c.fim!.codigo).toBe('SUSPENSO');
-    expect(m.midia.removidos).toContain(`${b.canalId}:${b.eu.id}`);
   });
 
   it('regra da pessoa vence a da patente, que vence a da corporação', async () => {
@@ -135,6 +132,7 @@ describe('Rádio pela conexão real', () => {
   it('queda de conexão libera a vez; entrar em outro PC encerra o anterior', async () => {
     const [a, b] = await Promise.all([m.radio('pm1', 'Geral'), m.radio('pm2', 'Geral')]);
     await a.c.emitWithAck('vez:pedir', { canalId: a.canalId });
+    await ate(() => b.c.canais.find((c) => c.id === a.canalId)?.vez);
     a.c.disconnect();
     await ate(() => b.c.canais.length && !b.c.canais.find((c) => c.id === a.canalId)!.vez);
     expect(erroDe(await b.c.emitWithAck('vez:pedir', { canalId: a.canalId }))).toBe('OK');

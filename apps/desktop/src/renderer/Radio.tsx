@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { ConnectionQuality } from 'livekit-client';
 import {
   AudioLines, Ear, EarOff, Hand, Link2, Lock, Maximize2, Mic, MicOff, Radio as IconeRadio, Siren, Users, Volume2, WifiOff, type LucideIcon,
 } from 'lucide-react';
@@ -185,12 +184,9 @@ function Emergencias({ canais }: { canais: CanalRadio[] }) {
   );
 }
 
-const QUALIDADE: Record<string, [string, number]> = {
-  [ConnectionQuality.Excellent]: ['Conexão ótima', 3],
-  [ConnectionQuality.Good]: ['Conexão boa', 2],
-  [ConnectionQuality.Poor]: ['Conexão fraca', 1],
-  [ConnectionQuality.Lost]: ['Conexão perdida', 0],
-};
+/** O servidor grátis fica fora do Brasil: por volta de 150 ms é o normal. */
+const qualidade = (ms: number | null): [string, number] =>
+  ms === null ? ['Conectado', 2] : ms < 250 ? ['Conexão ótima', 3] : ms < 500 ? ['Conexão boa', 2] : ['Conexão fraca', 1];
 const MIC = {
   abrindo: 'Abrindo microfone…',
   ok: 'Microfone pronto',
@@ -207,7 +203,7 @@ export function Radio({ abrirConfig, abrirPainel }: { abrirConfig: () => void; a
   const vez = canal?.vez ?? null;
   const escutados = e.canais.filter((c) => c.id === e.principal || e.secundarios.includes(c.id));
   const administra = e.eu?.papel !== 'membro';
-  const [rotulo, barras] = !e.ligado || !e.vozOk ? [e.ligado ? 'Voz desligada' : 'Sem conexão', 0] : (QUALIDADE[e.qualidade] ?? ['Conectado', 2]);
+  const [rotulo, barras] = !e.ligado || !e.vozOk ? [e.ligado ? 'Voz desligada' : 'Sem conexão', 0] : qualidade(e.latencia);
 
   return (
     <div className="radio">

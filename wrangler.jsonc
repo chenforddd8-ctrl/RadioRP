@@ -1,0 +1,14 @@
+// Configuração do servidor na Cloudflare. O nome precisa ser igual ao do projeto criado no painel.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "radiorp",
+  "main": "apps/server/src/worker.ts",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "send_metrics": false,
+  "durable_objects": { "bindings": [{ "name": "RADIO", "class_name": "RadioRP" }] },
+  // Nunca edite nem apague a linha "v1": é ela que liga o servidor ao banco de dados existente.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RadioRP"] }]
+}

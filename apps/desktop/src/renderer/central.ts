@@ -1,5 +1,3 @@
-import { ConnectionQuality } from 'livekit-client';
-import { io, type Socket } from 'socket.io-client';
 import { useSyncExternalStore } from 'react';
 import {
   KEEPALIVE_MS,
@@ -7,15 +5,14 @@ import {
   TEMPO_MAX_FALA_MS,
   type CanalRadio,
   type Eu,
-  type EventosCliente,
-  type EventosServidor,
   type MotivoFim,
   type Resposta,
   type Status,
 } from '@radio/shared';
+import { Conexao } from '@radio/shared/conexao';
 import type { Config, EstadoAtualizacao } from '../ponte';
 import { Audio } from './audio';
-import { Voz } from './voz';
+import { Transmissor } from './voz';
 
 export type EstadoRadio = 'LIVRE' | 'TRANSMITINDO' | 'RECEBENDO' | 'OCUPADO' | 'SEM CONEXÃO';
 export interface Aviso {
@@ -31,7 +28,7 @@ export interface Estado {
   principal: number | null;
   secundarios: number[];
   ligado: boolean; // conexão com o servidor
-  vozOk: boolean; // conexão de voz do canal principal
+  vozOk: boolean; // o servidor confirmou a entrada no canal principal
   entrando: boolean;
   tx: 'nada' | 'pedindo' | 'transmitindo' | 'ocupado';
   txDesde: number;
@@ -39,7 +36,6 @@ export interface Estado {
   status: Status;
   semServidor: boolean; // abrindo o app sem conseguir falar com o servidor
   latencia: number | null;
-  qualidade: ConnectionQuality;
   microfone: 'abrindo' | 'ok' | 'bloqueado' | 'ausente' | 'erro';
   avisos: Aviso[];
   atualizacao: EstadoAtualizacao;
@@ -100,7 +96,6 @@ class Central {
     status: 'disponivel',
     semServidor: false,
     latencia: null,
-    qualidade: ConnectionQuality.Unknown,
     microfone: 'abrindo',
     avisos: [],
     atualizacao: { fase: 'nenhuma' },
@@ -109,13 +104,14 @@ class Central {
   };
   private ouvintes = new Set<() => void>();
   private token: string | null = null;
-  private socket: Socket<EventosServidor, EventosCliente> | null = null;
+  private socket: Conexao | null = null;
   readonly audio = new Audio();
-  private voz = new Voz(this.audio, {
-    mudou: () => this.vozMudou(),
-    caiu: () => this.reentrar(1_000),
-    detentor: (id) => this.canal(id)?.vez?.id ?? null,
+  private transmissor = new Transmissor(this.audio, () => {
+    this.cortar();
+    this.avisar('Não foi possível enviar sua voz. Tente de novo.', 'erro');
   });
+  /** Canais em que o servidor confirmou a entrada nesta conexão. */
+  private dentro = new Set<number>();
 
   ler = () => this.estado;
   assinar = (f: () => void) => (this.ouvintes.add(f), () => void this.ouvintes.delete(f));
@@ -214,6 +210,10 @@ class Central {
   async cadastrar(d: { codigo: string; usuario: string; senha: string; nomeRp: string; ident: string; manter: boolean }) {
     await this.iniciarSessao(await this.api('POST', '/api/cadastro', d), d.manter);
   }
+  /** Para o dono do servidor: cria a conta de Administrador Geral ou recupera a senha dela. */
+  async criarGeral(d: { codigo: string; usuario: string; senha: string; nomeRp: string; ident: string }) {
+    await this.iniciarSessao(await this.api('POST', '/api/administrador-geral', d), false);
+  }
   private async iniciarSessao(r: { token: string; eu: Eu }, manter: boolean) {
     this.token = r.token;
     if (manter) {
@@ -252,14 +252,7 @@ class Central {
   // ---------------------------------------------------------------- Conexão com o servidor
   private ligar() {
     this.desligar();
-    const s: Socket<EventosServidor, EventosCliente> = io(normalizarServidor(this.estado.config.servidor), {
-      auth: { token: this.token },
-      transports: ['websocket'],
-      forceNew: true,
-      reconnectionDelay: 500,
-      reconnectionDelayMax: 4_000,
-      timeout: 8_000,
-    });
+    const s = new Conexao(normalizarServidor(this.estado.config.servidor), this.token ?? '');
     this.socket = s;
     s.on('connect', () => {
       this.set({ ligado: true });
@@ -268,18 +261,20 @@ class Central {
       void this.entrarCanais(c.principal ?? c.config.ultimoPrincipal, c.principal ? c.secundarios : c.config.ultimosSecundarios, true);
     });
     s.on('disconnect', () => {
+      this.dentro.clear();
       this.cortar();
-      this.set({ ligado: false, latencia: null });
+      this.set({ ligado: false, vozOk: false, latencia: null });
     });
-    s.on('connect_error', (e) => {
-      const codigo = (e as Error & { data?: { codigo?: string } }).data?.codigo;
-      this.set({ ligado: false });
+    s.on('recusada', ({ codigo, erro }) => {
       if (codigo === 'TROCAR_SENHA') {
         this.desligar();
         this.set({ fase: 'trocarSenha' });
-      } else if (codigo) void this.encerrar(e.message);
-      // O servidor recusou sem motivo definido: o Socket.IO não tenta sozinho neste caso.
-      else if (!s.active) setTimeout(() => this.socket === s && s.connect(), 3_000);
+      } else void this.encerrar(erro);
+    });
+    s.on('voz', (p) => {
+      // Segunda conferência: só toca se for mesmo de quem está com a vez, em um canal que estou escutando.
+      if (this.escutados().includes(p.canalId) && this.canal(p.canalId)?.vez?.id === p.usuarioId)
+        this.audio.receberVoz(p.canalId, p.usuarioId, p.inicio, p.som);
     });
     s.on('eu', (eu) => void this.definirEu(eu));
     s.on('canais', (canais) => this.receberCanais(canais));
@@ -320,8 +315,10 @@ class Central {
     const s = this.socket;
     if (!s?.connected) return;
     const t = performance.now();
-    const ok = await s.timeout(4_000).emitWithAck('radio:ping', {}).then(() => true, () => false);
+    const ok = await s.emitWithAck('radio:ping', {}, 4_000).then(() => true, () => false);
+    if (this.socket !== s) return;
     if (ok) this.set({ latencia: Math.round(performance.now() - t) });
+    else s.reiniciar(); // a internet caiu e o Windows ainda não percebeu
   }
   private desligar() {
     clearInterval(this.relogio);
@@ -330,7 +327,8 @@ class Central {
     this.socket?.removeAllListeners();
     this.socket?.disconnect();
     this.socket = null;
-    void this.voz.sairDeTudo();
+    this.dentro.clear();
+    this.audio.manterCanais([]);
     this.set({ ligado: false, vozOk: false, entrando: false });
   }
 
@@ -344,7 +342,7 @@ class Central {
       const anterior = antes.find((c) => c.id === id)?.vez ?? null;
       this.audio.liberarVoz(id, vez && vez.id !== eu ? vez.id : null);
       if (vez && vez.id !== eu && vez.id !== anterior?.id) this.audio.tocar('recebendo');
-      if (!vez && anterior && anterior.id !== eu) this.audio.tocar('fim');
+      if (!vez && anterior && anterior.id !== eu) this.audio.tocar('fim', Math.max(0, this.audio.restante(id)));
     }
   }
   private escutados() {
@@ -365,7 +363,7 @@ class Central {
     if (principal !== this.estado.principal) this.cortar();
     this.set({ entrando: true });
     try {
-      const r = await s.timeout(8_000).emitWithAck('radio:entrar', { principal, secundarios });
+      const r = await s.emitWithAck('radio:entrar', { principal, secundarios });
       if (!atual()) return;
       if (!r.ok) {
         if (!automatico) this.avisar(r.erro, 'erro');
@@ -375,8 +373,8 @@ class Central {
       }
       this.set({ principal: r.principal, secundarios: r.secundarios });
       void this.configurar({ ultimoPrincipal: r.principal, ultimosSecundarios: r.secundarios });
-      await this.voz.sincronizar(r.principal, r.acessos);
-      if (!atual()) return;
+      this.dentro = new Set(r.acessos.map((a) => a.canalId));
+      this.audio.manterCanais([...this.dentro]);
       for (const id of this.escutados()) this.audio.definirVolumeCanal(id, this.estado.config.volumesCanais[id] ?? 100);
       this.receberCanais(this.estado.canais);
     } catch {
@@ -408,14 +406,15 @@ class Central {
   }
   private vozMudou() {
     const p = this.estado.principal;
-    const vozOk = !!p && this.voz.conectada(p);
+    const vozOk = !!p && this.dentro.has(p);
     if (!vozOk && this.estado.tx !== 'nada' && this.estado.tx !== 'ocupado') this.cortar();
-    this.set({ vozOk, qualidade: p ? this.voz.qualidade(p) : ConnectionQuality.Unknown });
+    this.set({ vozOk });
   }
 
   // ---------------------------------------------------------------- PTT
   private origens = new Set<string>();
   private tentativa = 0;
+  private soltando: Promise<unknown> = Promise.resolve();
   private batimento: ReturnType<typeof setInterval> | undefined;
   private limite: ReturnType<typeof setTimeout> | undefined;
   private ocupadoFim: ReturnType<typeof setTimeout> | undefined;
@@ -439,7 +438,10 @@ class Central {
     clearInterval(this.batimento);
     clearTimeout(this.limite);
     if (this.estado.tx === 'transmitindo' || this.estado.tx === 'pedindo') {
-      if (this.estado.principal) this.socket?.emit('vez:soltar', { canalId: this.estado.principal });
+      const { socket, estado } = this;
+      const canalId = estado.principal;
+      // O microfone já fechou acima. A vez só é devolvida depois que o finzinho já captado foi enviado.
+      if (canalId) this.soltando = this.transmissor.terminar().then(() => socket?.emit('vez:soltar', { canalId }));
       this.set({ tx: 'nada', avisoTempo: false });
     }
   }
@@ -458,13 +460,15 @@ class Central {
     if (!s || !ligado) return this.recusar();
     if (!this.canal(canalId)?.podeFalar) return this.recusar('Você só pode ouvir neste canal.');
     if (microfone !== 'ok') return this.recusar('O microfone não está disponível. Veja em Configurações.');
-    if (!this.voz.prontaParaFalar(canalId)) return this.recusar('A voz ainda está conectando. Tente em alguns segundos.');
+    if (!this.dentro.has(canalId)) return this.recusar('A voz ainda está conectando. Tente em alguns segundos.');
     const minha = ++this.tentativa;
     clearTimeout(this.ocupadoFim);
     this.set({ tx: 'pedindo' });
     let r: Resposta<{ maxMs: number }>;
     try {
-      r = await s.timeout(3_000).emitWithAck('vez:pedir', { canalId });
+      await this.soltando; // a devolução anterior sai antes do pedido novo
+      if (minha !== this.tentativa) return;
+      r = await s.emitWithAck('vez:pedir', { canalId }, 3_000);
     } catch {
       r = { ok: false, codigo: 'REDE', erro: 'O servidor demorou a responder. Tente de novo.' };
     }
@@ -473,6 +477,7 @@ class Central {
       if (r.codigo === 'REDE') s.emit('vez:soltar', { canalId });
       return this.recusar(r.codigo === 'OCUPADO' ? '' : r.erro);
     }
+    this.transmissor.comecar((inicio, som) => s.enviarVoz(canalId, inicio, som));
     this.audio.transmitir(true);
     this.audio.tocar('inicio');
     this.set({ tx: 'transmitindo', txDesde: Date.now(), avisoTempo: false });
@@ -495,14 +500,14 @@ class Central {
   emergencia() {
     const canalId = this.estado.principal;
     if (!canalId) return this.avisar('Entre em um canal antes de acionar a emergência.', 'erro');
-    void this.pedir(this.socket?.timeout(5_000).emitWithAck('emergencia:iniciar', { canalId }));
+    void this.pedir(this.socket?.emitWithAck('emergencia:iniciar', { canalId }, 5_000));
   }
   encerrarEmergencia(canalId: number, usuarioId: number) {
-    void this.pedir(this.socket?.timeout(5_000).emitWithAck('emergencia:encerrar', { canalId, usuarioId }));
+    void this.pedir(this.socket?.emitWithAck('emergencia:encerrar', { canalId, usuarioId }, 5_000));
   }
   mudarStatus(status: Status) {
     this.set({ status });
-    void this.pedir(this.socket?.timeout(5_000).emitWithAck('status:mudar', { status }));
+    void this.pedir(this.socket?.emitWithAck('status:mudar', { status }, 5_000));
   }
 
   // ---------------------------------------------------------------- Configurações

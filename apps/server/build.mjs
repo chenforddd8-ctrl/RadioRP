@@ -1,13 +1,16 @@
 import { build } from 'esbuild';
 
-// Junta o servidor e o pacote compartilhado; as bibliotecas continuam em node_modules.
+// Só para rodar no próprio PC. Na Cloudflare, quem monta o servidor é o wrangler, a partir de src/worker.ts.
 await build({
-  entryPoints: ['src/index.ts', 'src/cli.ts'],
+  entryPoints: ['src/worker.ts'],
   outdir: 'dist',
   bundle: true,
-  platform: 'node',
-  target: 'node24',
+  platform: 'browser',
+  conditions: ['workerd', 'worker', 'browser'],
+  target: 'es2024',
   format: 'esm',
-  external: ['@node-rs/argon2', 'fastify', '@fastify/*', 'socket.io', 'livekit-server-sdk', 'zod'],
+  external: ['cloudflare:*', 'node:*'],
+  loader: { '.wasm': 'copy' },
+  assetNames: '[name]',
 });
 console.log('Servidor compilado em apps/server/dist');

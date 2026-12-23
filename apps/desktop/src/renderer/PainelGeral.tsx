@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
-import { NOMES_PAPEL, type Corporacao, type Papel, type Usuario } from '@radio/shared';
+import { NOMES_PAPEL, type CopiaBanco, type Corporacao, type Papel, type Usuario } from '@radio/shared';
 import { central, useCentral } from './central';
 import { Campo, Carregar, Confirmar, Dialogo, Escolha, Formulario, Texto, Vazio, useDados, type PedidoConfirmacao } from './ui';
 import { Canais, PainelCorp, RegistroAcoes, SenhaGerada } from './PainelCorp';
@@ -289,13 +289,65 @@ function Usuarios({ corps }: { corps: Corporacao[] }) {
   );
 }
 
-type Aba = 'corps' | 'usuarios' | 'canais' | 'registro';
+function Backup() {
+  const [confirmar, setConfirmar] = useState<PedidoConfirmacao | null>(null);
+  const baixar = async () => {
+    const c = await api<CopiaBanco>('GET', '/api/backup');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(c)], { type: 'application/json' }));
+    a.download = `radio-rp-backup-${new Date(c.em).toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  };
+  const escolher = async (f: File) => {
+    let c: CopiaBanco;
+    try {
+      c = JSON.parse(await f.text());
+      if (c.formato !== 'radio-rp') throw new Error();
+    } catch {
+      return central.avisar('Este arquivo não é um backup do Rádio RP.', 'erro');
+    }
+    setConfirmar({
+      titulo: 'Restaurar este backup?',
+      texto: `Tudo volta a ser como em ${new Date(c.em).toLocaleString('pt-BR')}. O que foi criado depois disso é apagado, e todos precisam entrar de novo. Não dá para desfazer.`,
+      botao: 'Restaurar',
+      fazer: () => api('POST', '/api/backup', c),
+    });
+  };
+  return (
+    <>
+      <p>Guarda contas, corporações, patentes, canais, convites e o registro. Baixe um de vez em quando e guarde em lugar seguro: o arquivo tem os dados de todas as contas.</p>
+      <div className="linha-acoes">
+        <button className="botao forte" onClick={() => void baixar().catch((e: Error) => central.avisar(e.message, 'erro'))}>
+          Baixar backup
+        </button>
+      </div>
+      <Campo rotulo="Restaurar de um arquivo">
+        {(id) => (
+          <input
+            id={id}
+            type="file"
+            accept="application/json,.json"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) void escolher(f);
+            }}
+          />
+        )}
+      </Campo>
+      {confirmar && <Confirmar pedido={confirmar} fechar={() => setConfirmar(null)} />}
+    </>
+  );
+}
+
+type Aba = 'corps' | 'usuarios' | 'canais' | 'registro' | 'backup';
 export function PainelGeral() {
   const [aba, setAba] = useState<Aba>('corps');
   const [corpId, setCorpId] = useState<number | null>(null);
   const corps = useDados<Corporacao[]>('/api/corps').dados ?? [];
   if (corpId && corps.some((c) => c.id === corpId)) return <PainelCorp corpId={corpId} voltar={() => setCorpId(null)} />;
-  const abas: [Aba, string][] = [['corps', 'Corporações'], ['usuarios', 'Usuários e administradores'], ['canais', 'Canais'], ['registro', 'Registro geral']];
+  const abas: [Aba, string][] = [['corps', 'Corporações'], ['usuarios', 'Usuários e administradores'], ['canais', 'Canais'], ['registro', 'Registro geral'], ['backup', 'Backup']];
   return (
     <div className="pagina">
       <h1>Painel geral</h1>
@@ -310,6 +362,7 @@ export function PainelGeral() {
       {aba === 'usuarios' && <Usuarios corps={corps} />}
       {aba === 'canais' && <Canais caminho="/api/canais" corps={corps} geral />}
       {aba === 'registro' && <RegistroAcoes caminho="/api/registro" />}
+      {aba === 'backup' && <Backup />}
     </div>
   );
 }

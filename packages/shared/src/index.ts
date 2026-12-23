@@ -60,6 +60,20 @@ export const esqCadastro = z.object({
   ident: zIdent,
   manter: z.boolean().default(false),
 });
+/** Criação do Administrador Geral pelo dono do servidor. */
+export const esqGeral = z.object({
+  codigo: z.string().trim().min(1, 'Informe o código do servidor.').max(256),
+  usuario: zUsuario,
+  senha: zSenha,
+  nomeRp: zNomeRp,
+  ident: zIdent,
+});
+export const esqBackup = z.object({
+  formato: z.literal('radio-rp', { error: 'Este arquivo não é um backup do Rádio RP.' }),
+  versao: z.number().int().positive(),
+  em: z.number(),
+  tabelas: z.record(z.string(), z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()])))),
+});
 export const esqUsarConvite = z.object({
   codigo: z.string().trim().toUpperCase().min(4, 'Informe o código de convite.').max(32),
   ident: zIdent.optional(),
@@ -124,7 +138,7 @@ export const esqCanalEditar = z.object({
   regras: z.array(esqRegra).max(500).optional(),
 });
 
-// Eventos Socket.IO
+// Eventos da conexão ao vivo
 export const esqEntrar = z.object({
   principal: zId.nullable(),
   secundarios: z.array(zId).max(MAX_SECUNDARIOS, `Escute no máximo ${MAX_SECUNDARIOS} canais secundários.`),
@@ -166,6 +180,7 @@ export interface Eu extends Usuario {
   corp: Corporacao | null;
   patente: string | null;
 }
+export type CopiaBanco = z.infer<typeof esqBackup>;
 export type Regra = z.infer<typeof esqRegra>;
 export interface CanalAdmin {
   id: number;
@@ -229,8 +244,6 @@ export interface CanalRadio {
 }
 export interface AcessoVoz {
   canalId: number;
-  url: string;
-  token: string;
   podeFalar: boolean;
 }
 export type Resposta<T = object> = ({ ok: true } & T) | { ok: false; codigo: string; erro: string };

@@ -11,7 +11,10 @@
     "dist": "node build.mjs && electron-builder --win --x64 --publish never",
     "release": "node build.mjs && electron-builder --win --x64 --publish always"
   },
-  "dependencies": { "koffi": "^2.9.0", "uiohook-napi": "1.5.5" },
+  "dependencies": {
+    "koffi": "^2.9.0",
+    "uiohook-napi": "1.5.5"
+  },
   "devDependencies": {
     "@fontsource/barlow": "^5.0.0",
     "@fontsource/barlow-condensed": "^5.0.0",
@@ -22,11 +25,9 @@
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "electron-updater": "6.8.11",
-    "livekit-client": "2.26.3",
     "lucide-react": "*",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "socket.io-client": "4.8.4",
     "vite": "8.4.5"
   }
 }

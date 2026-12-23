@@ -1,26 +1,42 @@
-import { io as conectar, type Socket } from 'socket.io-client';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
-import type { CanalRadio, Eu, EventosCliente, EventosServidor, Resposta } from '@radio/shared';
+import { WebSocketServer } from 'ws';
+import prepararArgon2 from 'argon2id/lib/setup.js';
+import type { CanalRadio, Eu, Resposta } from '@radio/shared';
+import { Conexao, type PacoteVoz } from '@radio/shared/conexao';
 import { criarApp } from '../src/app';
+import type { Motor } from '../src/db';
 import { semear, SENHA_EXEMPLO } from '../src/exemplo';
-import type { Midia } from '../src/midia';
+import { usarArgon2 } from '../src/senha';
 
-export class MidiaFalsa implements Midia {
-  urlPublica = 'ws://falso';
-  removidos: string[] = [];
-  falas: string[] = [];
-  async token(c: number, u: number, _n: string, falar: boolean) {
-    return `tok-${c}-${u}-${falar}`;
-  }
-  async remover(c: number, u: number) {
-    this.removidos.push(`${c}:${u}`);
-  }
-  async permitirFala(c: number, u: number, f: boolean) {
-    this.falas.push(`${c}:${u}:${f}`);
-  }
+export const CODIGO_ADMIN = 'codigo-secreto-dos-testes';
+const wasm = (n: string) => async (i: WebAssembly.Imports) =>
+  WebAssembly.instantiate(new Uint8Array(readFileSync(createRequire(import.meta.url).resolve(`argon2id/dist/${n}.wasm`))), i) as unknown as Promise<WebAssembly.WebAssemblyInstantiatedSource>;
+
+/** O mesmo SQLite, só que o do Node. O da Cloudflare é exercitado pelo e2e e pelo teste dos painéis. */
+function motorNode(): Motor {
+  const db = new DatabaseSync(':memory:');
+  return {
+    todos: (sql, p) => db.prepare(sql).all(...p),
+    lote: (sql) => db.exec(sql),
+    transacao(fn) {
+      db.exec('BEGIN');
+      try {
+        const r = fn();
+        db.exec('COMMIT');
+        return r;
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+    },
+  };
 }
 
-export type Cliente = Socket<EventosServidor, EventosCliente> & { canais: CanalRadio[]; fim?: { codigo: string } };
+export type Cliente = Conexao & { canais: CanalRadio[]; fim?: { codigo: string }; vozes: PacoteVoz[] };
 export const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function ate(cond: () => unknown, ms = 3000) {
   const fim = Date.now() + ms;
@@ -30,14 +46,30 @@ export async function ate(cond: () => unknown, ms = 3000) {
   }
 }
 
-export async function montar() {
-  const midia = new MidiaFalsa();
-  const s = await criarApp({ banco: ':memory:', midia });
-  await semear(s.db, s.dados);
+export async function montar(op: { codigoAdmin?: string; exemplo?: boolean } = {}) {
+  usarArgon2(await prepararArgon2(wasm('simd'), wasm('no-simd')));
+  const s = criarApp({ motor: motorNode(), codigoAdmin: op.codigoAdmin ?? CODIGO_ADMIN });
+  if (op.exemplo !== false) semear(s.db, s.dados);
   s.radio.reconciliar(); // os exemplos entram direto no banco
-  await s.app.listen({ port: 0, host: '127.0.0.1' });
-  const url = `http://127.0.0.1:${(s.app.server.address() as AddressInfo).port}`;
-  const clientes: Cliente[] = [];
+  const http = createServer(async (req, res) => {
+    const partes: Buffer[] = [];
+    for await (const p of req) partes.push(p as Buffer);
+    const corpo = Buffer.concat(partes);
+    const r = await s.app.tratar(
+      new Request(`http://localhost${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body: corpo.length ? corpo : undefined }),
+      '127.0.0.1',
+    );
+    res.writeHead(r.status, Object.fromEntries(r.headers)).end(Buffer.from(await r.arrayBuffer()));
+  });
+  const wss = new WebSocketServer({ server: http, path: '/radio' });
+  wss.on('connection', (ws) => {
+    const l = s.radio.abrir({ enviar: (d) => ws.send(d), fechar: () => ws.close(1000) });
+    ws.on('message', (d, binario) => l.receber(binario ? new Uint8Array(d as Buffer) : String(d)));
+    ws.on('close', () => l.fechou());
+  });
+  await new Promise<void>((ok) => http.listen(0, '127.0.0.1', ok));
+  const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  const clientes: Conexao[] = [];
 
   const api = async (token: string | null, metodo: string, caminho: string, corpo?: unknown) => {
     const r = await fetch(url + caminho, {
@@ -57,15 +89,18 @@ export async function montar() {
     return r.corpo;
   };
   const socket = async (token: string): Promise<Cliente> => {
-    const c = conectar(url, { auth: { token }, transports: ['websocket'], reconnection: false, forceNew: true }) as Cliente;
+    const c = new Conexao(url, token, { reconectar: false }) as Cliente;
     c.canais = [];
-    c.on('canais', (l) => (c.canais = l));
-    c.on('vez', (d) => (c.canais = c.canais.map((x) => (x.id === d.canalId ? { ...x, vez: d.vez } : x))));
-    c.on('sessao:fim', (d) => (c.fim = d));
+    c.vozes = [];
+    c.on('canais', (l) => void (c.canais = l));
+    c.on('vez', (d) => void (c.canais = c.canais.map((x) => (x.id === d.canalId ? { ...x, vez: d.vez } : x))));
+    c.on('sessao:fim', (d) => void (c.fim = d));
+    c.on('voz', (p) => void c.vozes.push(p));
     clientes.push(c);
     await new Promise<void>((ok, erro) => {
       c.on('connect', ok);
-      c.on('connect_error', erro);
+      c.on('recusada', (d) => erro(new Error(d.erro)));
+      c.on('disconnect', () => erro(new Error('caiu antes de entrar')));
     });
     await ate(() => c.canais.length || c.fim);
     return c;
@@ -80,10 +115,13 @@ export async function montar() {
     return { c, token, eu, canalId: id(canal), acessos: r.acessos };
   };
   return {
-    ...s, instancia: s.radio, midia, url, api, entrar, socket, radio,
+    ...s, instancia: s.radio, url, api, entrar, socket, radio,
     fechar: async () => {
       clientes.forEach((c) => c.disconnect());
-      await s.app.close();
+      s.radio.fechar();
+      wss.close();
+      http.closeAllConnections();
+      await new Promise((r) => http.close(r));
     },
   };
 }

@@ -5,7 +5,7 @@ Rádio comunicador para Windows, feito para roleplay policial em jogos. É ficç
 O sistema tem duas partes:
 
 - **O app**, que cada jogador instala no PC.
-- **O servidor**, que fica ligado na internet e une todo mundo. Sem ele, o app não conversa com ninguém.
+- **O servidor**, que fica ligado na internet e une todo mundo. Ele roda de graça na Cloudflare, sem cartão e sem deixar nenhum PC ligado.
 
 ## Por onde começar
 
@@ -47,7 +47,8 @@ O GitHub guarda o projeto, gera o instalador e entrega as atualizações. É gra
 4. O site **ignora arquivos cujo nome começa com ponto**. O único indispensável é o que gera o instalador: use **Add file > Create new file**, escreva o nome `.github/workflows/publicar.yml` e cole o conteúdo do mesmo arquivo da sua pasta.
 
 Envie a pasta limpa, sem ter rodado o teste nela: o teste cria milhares de arquivos.
-**Por que público?** O app das pessoas precisa baixar as atualizações sem senha. O projeto não contém segredos: as senhas do servidor ficam só no servidor. Nunca envie o arquivo `.env`; ele já está na lista de ignorados.
+
+**Por que público?** O app das pessoas precisa baixar as atualizações sem senha. O projeto não contém segredos: o código do servidor fica guardado só na Cloudflare.
 
 Anote o endereço do seu projeto. Ele fica assim: `https://github.com/chenforddd8-ctrl/RadioRP`
 
@@ -55,69 +56,41 @@ Anote o endereço do seu projeto. Ele fica assim: `https://github.com/chenforddd
 
 ## Parte 3: Servidor na internet
 
-### 3.1 Contratar o servidor (VPS)
+O servidor usa o plano **Free** da Cloudflare. Não é preciso cartão, domínio nem programa instalado.
 
-Contrate um VPS em qualquer empresa conhecida, com:
+### 3.1 Ligar a Cloudflare ao GitHub
 
-- Sistema **Ubuntu 24.04**
-- 2 processadores e 2 GB de memória (1 GB funciona para grupos pequenos)
-- **IP público próprio** (IPv4)
-- Localização no **Brasil**, para a voz não atrasar
+1. Entre em <https://dash.cloudflare.com> e abra **Workers & Pages** (pode estar dentro de **Compute**).
+2. Clique em **Create application** e escolha **GitHub**.
+3. Autorize a Cloudflare no GitHub. Pode liberar só o projeto **RadioRP**.
+4. Escolha o projeto **RadioRP**.
+5. Confira os campos:
 
-Hospedagem de site comum não serve. Ao final, a empresa informa o **endereço IP** e a **senha** do servidor.
+| Campo | Valor |
+|---|---|
+| Nome do projeto | `radiorp` (exatamente assim, minúsculo) |
+| Build command | deixe vazio |
+| Deploy command | `npx wrangler deploy` |
 
-### 3.2 Domínio
+6. Clique em **Save and Deploy** e espere terminar com sucesso. Leva alguns minutos.
 
-O HTTPS precisa de um domínio. Compre um (por exemplo no <https://registro.br>) e, no painel de DNS dele, crie:
+No final aparece o endereço do servidor, parecido com `https://radiorp.seu-nome.workers.dev`. **Anote.** Ao abrir no navegador, ele deve dizer "Servidor do Rádio RP no ar".
 
-| Tipo | Nome | Valor |
-|---|---|---|
-| A | `radio` | o IP do seu servidor |
+### 3.2 Criar o código do servidor
 
-Seu endereço será `radio.seudominio.com`. A mudança pode levar de minutos a algumas horas. Se usar Cloudflare, deixe a nuvem **cinza** (somente DNS), senão a voz não passa. Não crie registro AAAA.
+É a senha mestra do dono. Com ela você cria a conta de Administrador Geral.
 
-### 3.3 Abrir as portas
+1. No projeto **radiorp**, na Cloudflare, abra **Settings > Variables and Secrets** e clique em **Add**.
+2. Tipo: **Secret**. Nome: `CODIGO_ADMIN`. Valor: uma frase só sua, com **12 caracteres ou mais**.
+3. Clique em **Deploy** e guarde o código em lugar seguro. Não mande para ninguém.
 
-O instalador abre as portas dentro do servidor. Muitas empresas têm **outro firewall no site delas**, e você precisa liberar lá também:
+A conta em si você cria dentro do app, no passo [4.4](#44-primeiro-uso).
 
-| Porta | Tipo | Para quê |
-|---|---|---|
-| 22 | TCP | Você acessar o servidor |
-| 80 e 443 | TCP | HTTPS, contas e conexão |
-| 443 | UDP | HTTPS mais rápido (opcional) |
-| 7882 a 7892 | **UDP** | Voz (o mais importante) |
-| 7881 | TCP | Voz em redes que bloqueiam UDP |
-| 3478 | **UDP** | TURN: ajuda redes restritas |
-| 5349 | TCP | TURN com criptografia |
+### 3.3 Quanto cabe de graça
 
-Não libere as portas 3000 e 7880.
+São cerca de **20 horas de fala por dia**, somando todos os canais. Só conta o tempo em que alguém está com a tecla apertada; ouvir não conta. Se um dia passar do limite, o rádio para e volta às 21h (horário de Brasília). Não vem cobrança. Os limites são da Cloudflare e podem mudar.
 
-### 3.4 Instalar
-
-No Windows, abra o **PowerShell** e entre no servidor, trocando pelo seu IP:
-
-```
-ssh root@IP-DO-SERVIDOR
-```
-
-Digite `yes` se ele perguntar e depois a senha, que não aparece enquanto você digita. Em seguida cole, uma linha por vez, trocando pelo endereço do seu projeto:
-
-```
-apt-get update && apt-get install -y git
-git clone https://github.com/chenforddd8-ctrl/RadioRP.git /opt/radio-rp
-cd /opt/radio-rp
-sudo bash deploy/radio.sh instalar
-```
-
-Ele pergunta o domínio, cria os segredos, instala o Docker, configura o firewall e liga tudo. Espere a mensagem **PRONTO!**. Para conferir, abra `https://radio.seudominio.com/api/saude` no navegador: deve aparecer `"ok":true`.
-
-### 3.5 Criar o Administrador Geral
-
-```
-sudo bash deploy/radio.sh admin
-```
-
-Escolha usuário, nome, identificação e senha. Não existe senha padrão.
+O servidor grátis costuma ficar nos Estados Unidos. A voz chega com um pequeno atraso, em geral menos de meio segundo.
 
 ---
 
@@ -129,7 +102,7 @@ No site do GitHub, dentro do seu projeto:
 
 1. **Settings > Secrets and variables > Actions**, aba **Variables**.
 2. **New repository variable**.
-3. Nome: `RADIO_SERVER_URL`. Valor: `https://radio.seudominio.com`
+3. Nome: `RADIO_SERVER_URL`. Valor: o endereço que você anotou, como `https://radiorp.seu-nome.workers.dev`
 
 ### 4.2 Gerar e publicar
 
@@ -152,7 +125,7 @@ A pessoa baixa **Radio-RP-Instalador.exe** e instala. O Windows vai mostrar um a
 
 ### 4.4 Primeiro uso
 
-1. Entre no app com a conta do Administrador Geral.
+1. Abra o app. Na tela de entrada, vá em **Configurações avançadas > Sou o dono do servidor**, digite o código `CODIGO_ADMIN` e crie sua conta de Administrador Geral.
 2. Em **Painel geral**, crie uma corporação.
 3. Em **Usuários e administradores**, crie a pessoa que vai administrá-la, com o papel **Administrador da Corporação**. Envie a ela a senha temporária que aparece.
 4. Essa pessoa entra, abre **Corporação > Canais**, cria os canais e depois, em **Convites**, gera os códigos.
@@ -171,36 +144,18 @@ Prefere gerar o instalador no seu PC? Dê dois cliques em **GERAR-INSTALADOR.cmd
 
 O app de cada pessoa procura versões novas ao abrir e a cada 2 horas, baixa sozinho e mostra o botão **Reiniciar e atualizar**. Se ela não clicar, a atualização entra quando fechar o app.
 
-**Do servidor:**
-
-```
-cd /opt/radio-rp
-sudo bash deploy/radio.sh atualizar
-```
-
-Ele faz um backup antes. As pessoas ficam desconectadas por alguns segundos e voltam sozinhas. Quando mudar as duas partes, atualize **primeiro o servidor**.
+**Do servidor:** não precisa fazer nada. Quando os arquivos mudam no GitHub, a Cloudflare atualiza sozinha em alguns minutos. Quem estiver conectado cai por alguns segundos e volta sozinho.
 
 ---
 
-## Backup e outros comandos
+## Backup e senha perdida
 
-Todos dentro do servidor, na pasta `/opt/radio-rp`:
+- **Baixar backup:** no app, com a conta do Administrador Geral, abra **Painel geral > Backup > Baixar backup**. Não é automático: baixe de vez em quando. Guarde em lugar seguro, porque o arquivo tem os dados de todas as contas.
+- **Restaurar:** na mesma tela, escolha o arquivo. O que foi criado depois daquele backup é apagado.
+- **Membro esqueceu a senha:** o administrador gera uma senha temporária no painel.
+- **Você esqueceu a sua:** use **Sou o dono do servidor** de novo, com o mesmo usuário e uma senha nova.
 
-| O quê | Comando |
-|---|---|
-| Backup agora | `sudo bash deploy/radio.sh backup` |
-| Restaurar um backup | `sudo bash deploy/radio.sh restaurar deploy/backups/ARQUIVO.db` |
-| Ver se está ligado | `sudo bash deploy/radio.sh status` |
-| Ver mensagens de erro | `sudo bash deploy/radio.sh registros` |
-| Senha nova para quem ficou de fora | `sudo bash deploy/radio.sh senha USUARIO` |
-
-Um backup automático é feito todo dia e os 14 mais novos ficam guardados. Eles estão **no próprio servidor**: de vez em quando, copie um para o seu PC, pelo PowerShell do Windows:
-
-```
-scp "root@IP-DO-SERVIDOR:/opt/radio-rp/deploy/backups/*.db" .
-```
-
-Guarde também uma cópia de `/opt/radio-rp/deploy/.env`, em lugar seguro.
+Não apague o projeto **radiorp** na Cloudflare: as contas e os canais ficam dentro dele.
 
 ---
 
@@ -221,16 +176,17 @@ Se o jogo (ou o FiveM) roda **como administrador**, o Windows esconde as teclas 
 ### O modo compacto some atrás do jogo
 Coloque o jogo em **janela sem bordas**. Em tela cheia exclusiva, nenhum programa comum consegue ficar por cima.
 
-### Entra na conta, mas aparece SEM CONEXÃO ou "Voz desligada"
-O HTTPS funciona, mas a voz não passa. Confira no site da empresa do servidor se as portas **7882 a 7892 UDP** e **7881 TCP** estão liberadas. Se usa Cloudflare, a nuvem precisa estar cinza.
+### "Não consegui falar com o servidor" ou SEM CONEXÃO
+1. Abra o endereço do servidor com `/api/saude` no final. Deve aparecer `"ok":true`.
+2. Se não abrir, entre na Cloudflare, abra o projeto **radiorp** e veja em **Deployments** se a última publicação deu certo.
+3. Se todos caíram ao mesmo tempo, pode ser o limite diário. Ele volta às 21h.
+4. Se abrir, confira o endereço no app, em **Configurações avançadas** na tela de entrada.
 
-### "Não consegui falar com o servidor"
-1. Abra `https://radio.seudominio.com/api/saude` no navegador.
-2. Se não abrir, rode no servidor `sudo bash deploy/radio.sh status` e `registros`.
-3. Se abrir, confira o endereço no app, em **Configurações avançadas** na tela de login.
+### A publicação falhou na Cloudflare
+O nome do projeto precisa ser `radiorp`, igual ao do arquivo `wrangler.jsonc`. Se for outro, crie o projeto de novo com o nome certo.
 
-### O HTTPS não fica pronto na instalação
-Quase sempre é o domínio que ainda não aponta para o IP, ou a porta 80 fechada no site da empresa. Corrija, espere alguns minutos e rode o comando `instalar` de novo.
+### O app diz que a criação do Administrador Geral está desligada
+Falta o segredo `CODIGO_ADMIN`, ou ele tem menos de 12 caracteres. Veja o passo [3.2](#32-criar-o-código-do-servidor).
 
 ### A atualização não chega
 O número da versão precisa ser maior, o projeto precisa ser público e a pessoa precisa ter instalado pelo link do GitHub.
@@ -252,18 +208,17 @@ Este é o teste que só você consegue fazer. Depois da Parte 4:
 
 ## Para quem programa
 
-- `apps/server`: Fastify, Socket.IO e SQLite (`node:sqlite`), com migrações em `src/db.ts`.
+- `apps/server`: um Cloudflare Worker com um Durable Object, que guarda o banco (SQLite) e repassa a voz por WebSocket. As migrações ficam em `src/db.ts`.
 - `apps/desktop`: Electron, React e Vite. A janela não tem privilégios; o que ela pode pedir está em `src/ponte.ts`.
-- `packages/shared`: tipos e validações (zod) usados pelos dois lados.
-- `deploy`: Docker Compose com servidor, LiveKit e Caddy.
+- `packages/shared`: tipos, validações (zod) e o cliente da conexão, usados pelos dois lados.
+- `wrangler.jsonc`: configuração da Cloudflare.
 
 | Comando | O que faz |
 |---|---|
-| `npm test` | Testes de permissões, convites e controle da vez |
+| `npm test` | Testes de permissões, convites, controle da vez, voz e backup |
 | `npm run typecheck` | Confere os tipos |
 | `npm run build` | Compila tudo (necessário antes dos testes abaixo) |
 | `npm run e2e` | Duas janelas reais, com voz real e microfone simulado (só Windows) |
 | `node scripts/paineis.mjs` | Percorre os painéis clicando |
-| `node scripts/expulsao.mjs` | Prova que o servidor corta a voz de quem perdeu acesso |
 
-O áudio só toca nos apps depois que o servidor confirma quem tem a vez. Os acessos de voz valem 2 minutos, para uma sala só, e são cancelados quando a permissão cai.
+O servidor só repassa a voz de quem está com a vez, e só para quem está no canal com permissão de ouvir. A voz passa comprimida (Opus) e nunca é gravada.

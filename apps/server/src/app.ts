@@ -1,9 +1,8 @@
-import Fastify, { type FastifyRequest } from 'fastify';
-import cors from '@fastify/cors';
-import { Server } from 'socket.io';
 import { z } from 'zod';
 import {
   NOMES_PAPEL,
+  esqBackup,
+  esqGeral,
   esqCadastro,
   esqCanalCriar,
   esqCanalEditar,
@@ -18,82 +17,52 @@ import {
   esqUsuarioCriar,
   esqUsuarioEditar,
   type CanalAdmin,
-  type EventosCliente,
-  type EventosServidor,
   type Registro,
   type Regra,
   type Usuario,
 } from '@radio/shared';
-import { Banco } from './db';
-import { Contas, codigoAleatorio, codigoConvite, gerarHash } from './contas';
+import { Banco, type Motor } from './db';
+import { Contas, codigoAleatorio, codigoConvite } from './contas';
 import { Dados, Erro, exigirCorp, exigirGeral, invalido, naoAchei, proibido } from './dados';
-import type { Midia } from './midia';
+import { Rotas, type Pedido } from './http';
 import { Radio } from './radio';
+import { gerarHash } from './senha';
 
 export interface Opcoes {
-  banco: string;
-  midia: Midia;
-  log?: boolean;
+  motor: Motor;
+  /** Segredo que permite criar o primeiro Administrador Geral. Vazio: função desligada. */
+  codigoAdmin: string;
 }
 
 const zParam = z.object({ id: z.coerce.number().int().positive() });
 const zPagina = z.object({ antes: z.coerce.number().int().positive().optional() });
 const nomeDe = (u: Usuario) => `${u.ident} ${u.nomeRp}`;
 
-export async function criarApp(op: Opcoes) {
-  const app = Fastify({
-    logger: op.log ? { level: 'warn', redact: ['req.headers.authorization'] } : false,
-    bodyLimit: 512 * 1024,
-    trustProxy: '127.0.0.1',
-  });
-  // O app usa token no cabeçalho, nunca cookies; por isso liberar a origem não expõe a sessão de ninguém.
-  await app.register(cors, { origin: '*', methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] });
-
-  const db = new Banco(op.banco);
+export function criarApp(op: Opcoes) {
+  const app = new Rotas();
+  const db = new Banco(op.motor);
   const dados = new Dados(db);
-  const contas = new Contas(dados);
-  const io = new Server<EventosCliente, EventosServidor>(app.server, {
-    cors: { origin: '*' },
-    // Detecta queda de internet em poucos segundos.
-    pingInterval: 4_000,
-    pingTimeout: 5_000,
-    maxHttpBufferSize: 16 * 1024,
-  });
-  const radio = new Radio(io, dados, contas, op.midia);
-  app.addHook('preClose', async () => {
-    radio.fechar();
-    await io.close();
-  });
-  app.addHook('onClose', async () => db.fechar());
+  const contas = new Contas(dados, op.codigoAdmin);
+  const radio = new Radio(dados, contas);
 
-  app.setErrorHandler((e: Error & { statusCode?: number; code?: string }, req, res) => {
-    if (e instanceof Erro) return res.status(e.status).send({ codigo: e.codigo, erro: e.message });
-    if (e instanceof z.ZodError)
-      return res.status(400).send({ codigo: 'INVALIDO', erro: e.issues[0]?.message ?? 'Dados inválidos.' });
-    if (String(e.message).includes('UNIQUE constraint failed'))
-      return res.status(409).send({ codigo: 'REPETIDO', erro: 'Já existe um item com esse nome. Escolha outro.' });
-    if (e.statusCode && e.statusCode < 500)
-      return res.status(e.statusCode).send({ codigo: 'INVALIDO', erro: 'O pedido não é válido.' });
-    req.log.error(e);
-    return res.status(500).send({ codigo: 'ERRO', erro: 'O servidor teve um problema. Tente de novo em instantes.' });
-  });
-  app.setNotFoundHandler((_r, res) => res.status(404).send({ codigo: 'NAO_ENCONTRADO', erro: 'Endereço não encontrado.' }));
-
-  const sessao = (req: FastifyRequest) => {
-    const h = req.headers.authorization;
-    return contas.autenticar(h?.startsWith('Bearer ') ? h.slice(7) : undefined);
-  };
+  const sessao = (req: Pedido) => contas.autenticar(req.token);
   /** Usuário autenticado e com a senha em dia. */
-  const quem = (req: FastifyRequest) => {
+  const quem = (req: Pedido) => {
     const { usuario } = sessao(req);
     if (usuario.trocarSenha) throw new Erro(403, 'TROCAR_SENHA', 'Troque a senha temporária para continuar.');
     return usuario;
   };
-  const idDe = (req: FastifyRequest) => zParam.parse(req.params).id;
+  const idDe = (req: Pedido) => zParam.parse(req.params).id;
   const comOnline = (u: Usuario): Usuario => ({ ...u, online: radio.online(u.id) });
 
   // ------------------------------------------------------------ Conta
-  app.get('/api/saude', async () => ({ ok: true, servico: 'radio-rp' }));
+  app.get('/api/saude', async () => ({ ok: true, servico: 'radio-rp', temAdministrador: dados.totalGeraisAtivos() > 0 }));
+
+  app.post('/api/administrador-geral', async (req) => {
+    const r = await contas.criarGeral(esqGeral.parse(req.body), req.ip);
+    radio.reconciliar();
+    return { token: r.token, eu: dados.eu(r.usuario) };
+  });
 
   app.post('/api/entrar', async (req) => {
     const d = esqLogin.parse(req.body);
@@ -137,7 +106,7 @@ export async function criarApp(op: Opcoes) {
     const u = quem(req);
     exigirGeral(u);
     const d = esqCorp.parse(req.body);
-    const { id } = db.exec(
+    const id = db.inserir(
       'INSERT INTO corporacoes (nome, sigla, cor, logo, criada_em) VALUES (?,?,?,?,?)',
       d.nome, d.sigla, d.cor, d.logo ?? null, Date.now(),
     );
@@ -193,8 +162,8 @@ export async function criarApp(op: Opcoes) {
     if (d.papel !== 'geral' && !d.corpId) throw invalido('Escolha a corporação desta pessoa.');
     contas.exigirLivres(d.usuario, d.ident, d.corpId);
     const senha = codigoAleatorio(10);
-    const h = await gerarHash(senha);
-    const { id } = db.exec(
+    const h = gerarHash(senha);
+    const id = db.inserir(
       `INSERT INTO usuarios (usuario, senha_hash, nome_rp, ident, papel, corp_id, trocar_senha, criado_em) VALUES (?,?,?,?,?,?,1,?)`,
       d.usuario, h, d.nomeRp, d.ident, d.papel, d.corpId, Date.now(),
     );
@@ -267,7 +236,7 @@ export async function criarApp(op: Opcoes) {
     const alvo = alvoDe(ator, idDe(req));
     if (alvo.id === ator.id) throw invalido('Para a sua própria conta, use "Trocar senha" nas configurações.');
     const senha = codigoAleatorio(10);
-    const h = await gerarHash(senha);
+    const h = gerarHash(senha);
     db.exec('UPDATE usuarios SET senha_hash = ?, trocar_senha = 1 WHERE id = ?', h, alvo.id);
     dados.registrar(ator, alvo.corpId, 'Gerou senha temporária', nomeDe(alvo));
     radio.reconciliar();
@@ -317,12 +286,12 @@ export async function criarApp(op: Opcoes) {
     if (d.patenteId && dados.patente(d.patenteId)?.corpId !== id) throw invalido('Esta patente não é desta corporação.');
     const codigo = codigoConvite();
     const agora = Date.now();
-    const r = db.exec(
+    const convite = db.inserir(
       'INSERT INTO convites (codigo, corp_id, patente_id, limite_usos, expira_em, criado_por, criado_em) VALUES (?,?,?,?,?,?,?)',
       codigo, id, d.patenteId ?? null, d.limiteUsos, agora + d.validadeHoras * 3_600_000, u.id, agora,
     );
     dados.registrar(u, id, 'Gerou convite', codigo, `${d.limiteUsos} uso(s), ${d.validadeHoras} h`);
-    return dados.convites(id).find((c) => c.id === r.id);
+    return dados.convites(id).find((c) => c.id === convite);
   });
   app.post('/api/convites/:id/revogar', async (req) => {
     const u = quem(req);
@@ -347,9 +316,9 @@ export async function criarApp(op: Opcoes) {
     if (!dados.corp(id)) throw naoAchei('Esta corporação');
     const d = esqPatente.parse(req.body);
     const pos = db.um<{ p: number }>('SELECT COALESCE(MAX(posicao), 0) + 1 p FROM patentes WHERE corp_id = ?', id)!.p;
-    const r = db.exec('INSERT INTO patentes (corp_id, nome, posicao) VALUES (?,?,?)', id, d.nome, pos);
+    const nova = db.inserir('INSERT INTO patentes (corp_id, nome, posicao) VALUES (?,?,?)', id, d.nome, pos);
     dados.registrar(u, id, 'Criou patente', d.nome);
-    return dados.patente(r.id);
+    return dados.patente(nova);
   });
   app.put('/api/corps/:id/patentes/ordem', async (req) => {
     const u = quem(req);
@@ -444,11 +413,11 @@ export async function criarApp(op: Opcoes) {
     d.corpIds.forEach((id) => exigirCorp(u, id));
     const ids = conferirCorps(d.corpIds, d.integrado);
     const id = db.transacao(() => {
-      const r = db.exec('INSERT INTO canais (nome, integrado, criado_em) VALUES (?,?,?)', d.nome, d.integrado ? 1 : 0, Date.now());
-      gravarCorps(r.id, ids);
-      dados.gravarRegras(r.id, ids.map(padrao));
+      const canalId = db.inserir('INSERT INTO canais (nome, integrado, criado_em) VALUES (?,?,?)', d.nome, d.integrado ? 1 : 0, Date.now());
+      gravarCorps(canalId, ids);
+      dados.gravarRegras(canalId, ids.map(padrao));
       dados.registrar(u, d.integrado ? null : ids[0], d.integrado ? 'Criou canal integrado' : 'Criou canal', d.nome);
-      return r.id;
+      return canalId;
     });
     radio.reconciliar();
     return dados.canal(id);
@@ -495,5 +464,25 @@ export async function criarApp(op: Opcoes) {
     return db.todos<Registro>(`${SELECT_REG} WHERE corp_id = ? AND id < ? ORDER BY id DESC LIMIT 100`, id, antes);
   });
 
-  return { app, db, dados, contas, radio, io };
+  // ------------------------------------------------------------ Backup
+  app.get('/api/backup', async (req) => {
+    const u = quem(req);
+    exigirGeral(u);
+    dados.registrar(u, null, 'Baixou um backup');
+    return dados.exportar();
+  });
+  app.post(
+    '/api/backup',
+    async (req) => {
+      const u = quem(req);
+      exigirGeral(u);
+      dados.importar(esqBackup.parse(req.body));
+      dados.registrar(u, null, 'Restaurou um backup');
+      radio.reconciliar();
+      return {};
+    },
+    20 * 1024 * 1024,
+  );
+
+  return { app, db, dados, contas, radio };
 }

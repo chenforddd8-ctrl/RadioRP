@@ -1,5 +1,5 @@
-import type { CanalAdmin, Convite, Corporacao, Eu, Papel, Patente, Pessoa, Regra, Usuario } from '@radio/shared';
-import type { Banco } from './db';
+import type { CanalAdmin, Convite, Corporacao, Eu, CopiaBanco, Papel, Patente, Pessoa, Regra, Usuario } from '@radio/shared';
+import type { Banco, Valor } from './db';
 
 /** Erro previsto, com texto pronto para mostrar à pessoa. */
 export class Erro extends Error {
@@ -36,6 +36,18 @@ interface LinhaCorp {
   ativa: number;
   membros?: number;
 }
+
+/** Tabelas do backup, na ordem em que podem ser recriadas. Sessões e tentativas de login ficam de fora. */
+const TABELAS = {
+  corporacoes: ['id', 'nome', 'sigla', 'cor', 'logo', 'ativa', 'criada_em'],
+  patentes: ['id', 'corp_id', 'nome', 'posicao'],
+  usuarios: ['id', 'usuario', 'senha_hash', 'nome_rp', 'ident', 'papel', 'corp_id', 'patente_id', 'suspenso', 'trocar_senha', 'criado_em'],
+  canais: ['id', 'nome', 'integrado', 'criado_em'],
+  canal_corporacoes: ['canal_id', 'corp_id'],
+  canal_permissoes: ['id', 'canal_id', 'corp_id', 'patente_id', 'usuario_id', 'ouvir', 'falar'],
+  convites: ['id', 'codigo', 'corp_id', 'patente_id', 'limite_usos', 'usos', 'expira_em', 'revogado', 'criado_por', 'criado_em'],
+  registro: ['id', 'em', 'autor_id', 'autor', 'corp_id', 'acao', 'alvo', 'detalhes'],
+};
 
 const usuarioDe = (l: LinhaUsuario): Usuario => ({
   id: l.id,
@@ -167,6 +179,30 @@ export class Dados {
       corpSigla: e.corp?.sigla ?? null,
       corpCor: e.corp?.cor ?? null,
     };
+  }
+
+  exportar(): CopiaBanco {
+    const tabelas: CopiaBanco['tabelas'] = {};
+    for (const [t, colunas] of Object.entries(TABELAS)) tabelas[t] = this.db.todos(`SELECT ${colunas.join(', ')} FROM ${t} ORDER BY rowid DESC LIMIT 20000`);
+    return { formato: 'radio-rp', versao: this.db.versao, em: Date.now(), tabelas };
+  }
+  /** Troca tudo pelo conteúdo do backup. Ou entra inteiro, ou nada muda. Todos precisam entrar de novo. */
+  importar(c: CopiaBanco) {
+    if (c.versao > this.db.versao) throw invalido('Este backup é de uma versão mais nova do servidor. Atualize o servidor antes.');
+    try {
+      this.db.transacao(() => {
+        this.db.exec('DELETE FROM sessoes');
+        for (const t of Object.keys(TABELAS).reverse()) this.db.exec(`DELETE FROM ${t}`);
+        for (const [t, colunas] of Object.entries(TABELAS)) {
+          const sql = `INSERT INTO ${t} (${colunas.join(', ')}) VALUES (${colunas.map(() => '?').join(',')})`;
+          for (const linha of c.tabelas[t] ?? []) this.db.exec(sql, ...colunas.map((k): Valor => linha[k] ?? null));
+        }
+        if (!this.totalGeraisAtivos()) throw invalido('Este backup não tem nenhum Administrador Geral ativo.');
+      });
+    } catch (e) {
+      if (e instanceof Erro) throw e;
+      throw invalido('Este arquivo de backup está danificado. Nada foi alterado.');
+    }
   }
 
   registrar(autor: Usuario | null, corpId: number | null, acao: string, alvo = '', detalhes = '') {

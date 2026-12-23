@@ -10,7 +10,7 @@ for (const app of ['server', 'desktop']) {
   if (!existsSync(join(pasta, 'dist')) || process.argv.includes('--compilar'))
     execFileSync(process.execPath, ['build.mjs'], { cwd: pasta, stdio: 'inherit' });
 }
-const servicos = await subir({ banco: join(LOCAL, 'radio.db') });
+const servicos = await subir({ banco: join(LOCAL, 'dados') });
 console.log(`
   Rádio RP rodando neste PC (${servicos.url})
 
@@ -32,7 +32,7 @@ const encerrar = async () => {
   if (encerrando) return;
   encerrando = true;
   janelas.forEach((j) => j.kill());
-  await servicos.pararTudo();
+  await servicos.parar();
   process.exit(0);
 };
 process.on('SIGINT', encerrar);
