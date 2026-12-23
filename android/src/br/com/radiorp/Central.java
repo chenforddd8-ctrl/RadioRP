@@ -99,6 +99,7 @@ final class Central implements Linha.Ouvinte {
   }
   private void avisar(String texto) {
     if (texto == null || texto.isEmpty()) return;
+    android.util.Log.i("RadioRP", "aviso: " + texto);
     if (mostrarAviso != null) mostrarAviso.accept(texto);
     else android.widget.Toast.makeText(ctx, texto, android.widget.Toast.LENGTH_LONG).show();
   }

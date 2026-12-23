@@ -51,6 +51,8 @@ let certo = false;
 try {
   adb('install', '-r', '-g', join(RAIZ, 'android/dist/Radio-RP.apk')); // -g já libera o microfone
   adb('shell', 'appops', 'set', APP, 'SYSTEM_ALERT_WINDOW', 'allow');
+  // Celular virtual é lento: sem isto, um aviso de "não está respondendo" do sistema cobre a tela.
+  adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1');
   adb('logcat', '-c');
   // Sem travar este processo: é ele que faz o papel do PC e do servidor.
   const { execFile } = await import('node:child_process');
@@ -68,8 +70,9 @@ try {
     const log = adb('logcat', '-d').split('\n').filter((l) => /RadioRP|AndroidRuntime|br\.com\.radiorp/.test(l)).slice(-60).join('\n');
     console.log(log);
     // Aparece na página da execução, sem precisar abrir o registro inteiro.
-    const resumo = `${saida.split('INSTRUMENTATION').join('')}\n${log.split('\n').filter((l) => / E | W /.test(l)).slice(-12).join('\n')}`;
-    console.log(`::error title=Teste no celular virtual::${resumo.slice(0, 3500).replaceAll('%', '%25').replaceAll('\r', '').replaceAll('\n', '%0A')}`);
+    const nosso = adb('logcat', '-d', '-v', 'time', 'RadioRP:V', 'AndroidRuntime:E', 'CCodec:W', 'Codec2Client:W', 'MediaCodec:W', 'C2SoftOpusEnc:W', 'ActivityManager:E', '*:S').split('\n').slice(-45).join('\n');
+    const resumo = `${saida.split('INSTRUMENTATION').join('')}\n${nosso}`;
+    console.log(`::error title=Teste no celular virtual::${resumo.slice(0, 6000).replaceAll('%', '%25').replaceAll('\r', '').replaceAll('\n', '%0A')}`);
   }
 } catch (e) {
   console.log(`::error title=Teste no celular virtual::${String(e.message).slice(0, 2000).replaceAll('\n', '%0A')}`);

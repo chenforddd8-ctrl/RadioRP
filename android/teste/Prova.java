@@ -58,7 +58,8 @@ public final class Prova extends Instrumentation {
     getTargetContext().getSharedPreferences("radio", 0).edit().clear().putString("servidor", "http://10.0.2.2:3000").commit();
     getTargetContext().startActivity(new Intent(getTargetContext(), Tela.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     runOnMainSync(() -> c = Central.de(getTargetContext()));
-    espera(() -> c.fase == Central.Fase.LOGIN && no("Entrar no rádio") != null, "tela de entrada");
+    espera(() -> c.fase == Central.Fase.LOGIN, "pedir a conta");
+    esperaNa("Entrar no rádio", true);
     foto("1-entrada");
 
     String[] erro = {null};
@@ -76,9 +77,9 @@ public final class Prova extends Instrumentation {
 
     // Daqui em diante o app fica atrás, como com um jogo aberto.
     comando("input keyevent KEYCODE_HOME");
+    esperaNa("Segure para falar no rádio", true);
     Thread.sleep(1_500);
     Rect b = no("Segure para falar no rádio");
-    if (b == null) throw new IllegalStateException("o botão flutuante não apareceu");
     foto("3-flutuante");
     ok("Botão flutuante aparece por cima dos outros apps");
 
@@ -117,7 +118,8 @@ public final class Prova extends Instrumentation {
     ok("O microfone do aparelho abre com o app atrás");
 
     runOnMainSync(c::pausar);
-    espera(() -> no("Segure para falar no rádio") == null && !c.ligado, "desligar pela notificação");
+    espera(() -> !c.ligado, "desligar pela notificação");
+    esperaNa("Segure para falar no rádio", false);
     ok("Sair do rádio desliga tudo");
   }
 
@@ -136,6 +138,27 @@ public final class Prova extends Instrumentation {
       if (System.currentTimeMillis() > fim) throw new IllegalStateException("não aconteceu: " + o);
       Thread.sleep(40);
     }
+  }
+  /** Fora da linha principal: é ela que responde o que há na tela do app. */
+  private void esperaNa(String texto, boolean presente) throws InterruptedException {
+    long fim = System.currentTimeMillis() + 30_000;
+    while ((no(texto) != null) != presente) {
+      if (System.currentTimeMillis() > fim) {
+        StringBuilder b = new StringBuilder();
+        for (AccessibilityWindowInfo w : ui.getWindows()) {
+          b.append(" [").append(w.getTitle()).append(": ");
+          listar(w.getRoot(), b);
+          b.append(']');
+        }
+        throw new IllegalStateException((presente ? "não apareceu: " : "não sumiu: ") + texto + ". Na tela:" + b);
+      }
+      Thread.sleep(200);
+    }
+  }
+  private static void listar(AccessibilityNodeInfo n, StringBuilder b) {
+    if (n == null || b.length() > 900) return;
+    if (n.getText() != null) b.append(n.getText()).append(" | ");
+    for (int i = 0; i < n.getChildCount(); i++) listar(n.getChild(i), b);
   }
   private void segurar(Rect b, int ms) {
     new Thread(() -> comando("input swipe " + b.centerX() + " " + b.centerY() + " " + b.centerX() + " " + b.centerY() + " " + ms)).start();
@@ -181,10 +204,11 @@ public final class Prova extends Instrumentation {
   /** Um tom de 440 Hz no lugar do microfone, no ritmo certo. */
   private static final class Som implements Microfone.Fonte {
     private int n;
-    private final long inicio = System.nanoTime();
+    private long inicio;
 
     @Override
     public boolean ler(short[] d) {
+      if (n == 0) inicio = System.nanoTime();
       for (int k = 0; k < d.length; k++, n++) d[k] = (short) (Math.sin(2 * Math.PI * 440 * n / Microfone.TAXA) * 16_000);
       long falta = inicio + n * 1_000_000_000L / Microfone.TAXA - System.nanoTime();
       if (falta > 0) java.util.concurrent.locks.LockSupport.parkNanos(falta);
