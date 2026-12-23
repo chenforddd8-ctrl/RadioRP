@@ -1,0 +1,12 @@
+# Um único domínio atende tudo. O Caddy cria e renova o certificado HTTPS sozinho.
+{$DOMINIO} {
+	# Conexão inicial de voz (LiveKit)
+	@voz path /rtc /rtc/*
+	handle @voz {
+		reverse_proxy 127.0.0.1:7880
+	}
+	# Servidor do rádio (contas, canais e controle da vez)
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}

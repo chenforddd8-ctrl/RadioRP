@@ -1,0 +1,54 @@
+# Rede "host" em todos: o WebRTC precisa enxergar o endereço público real do servidor.
+name: radio-rp
+services:
+  servidor:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      HOST: 127.0.0.1
+      PORT: 3000
+      BANCO: /dados/radio.db
+      LIVEKIT_URL: http://127.0.0.1:7880
+      LIVEKIT_PUBLIC_URL: wss://${DOMINIO:?Preencha DOMINIO no arquivo .env}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?Falta LIVEKIT_API_KEY no arquivo .env}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Falta LIVEKIT_API_SECRET no arquivo .env}
+    volumes:
+      - dados:/dados
+    security_opt: [no-new-privileges:true]
+    logging: &log
+      driver: json-file
+      options: { max-size: 10m, max-file: '3' }
+
+  livekit:
+    image: livekit/livekit-server:v1.14.1
+    restart: unless-stopped
+    network_mode: host
+    entrypoint: ['/bin/sh', '/inicio.sh']
+    environment:
+      DOMINIO: ${DOMINIO}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+    volumes:
+      - ./livekit-inicio.sh:/inicio.sh:ro
+      - caddy_dados:/caddy:ro
+    logging: *log
+
+  caddy:
+    image: caddy:2.11.9
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      DOMINIO: ${DOMINIO}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_dados:/data
+      - caddy_config:/config
+    logging: *log
+
+volumes:
+  dados:
+  caddy_dados:
+  caddy_config:
