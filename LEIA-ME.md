@@ -42,14 +42,14 @@ Quem já tem o Node.js 26 pode usar `npm ci` e depois `npm run local`.
 O GitHub guarda o projeto, gera o instalador e entrega as atualizações. É gratuito.
 
 1. Crie uma conta em <https://github.com>.
-2. Instale o **GitHub Desktop** (<https://desktop.github.com>) e entre com a sua conta.
-3. No GitHub Desktop: **File > Add local repository** e escolha `C:\RadioRP`.
-4. Ele avisa que a pasta ainda não é um repositório. Clique em **create a repository** e depois em **Create repository**.
-5. Clique em **Publish repository** e **desmarque** "Keep this code private".
+2. Em <https://github.com/new>, crie o projeto `RadioRP` como **Public**.
+3. Clique em **uploading an existing file**, arraste o conteúdo da pasta do projeto e clique em **Commit changes**.
+4. O site **ignora arquivos cujo nome começa com ponto**. O único indispensável é o que gera o instalador: use **Add file > Create new file**, escreva o nome `.github/workflows/publicar.yml` e cole o conteúdo do mesmo arquivo da sua pasta.
 
+Envie a pasta limpa, sem ter rodado o teste nela: o teste cria milhares de arquivos.
 **Por que público?** O app das pessoas precisa baixar as atualizações sem senha. O projeto não contém segredos: as senhas do servidor ficam só no servidor. Nunca envie o arquivo `.env`; ele já está na lista de ignorados.
 
-Anote o endereço do seu projeto. Ele fica assim: `https://github.com/SEU-USUARIO/RadioRP`
+Anote o endereço do seu projeto. Ele fica assim: `https://github.com/chenforddd8-ctrl/RadioRP`
 
 ---
 
@@ -104,7 +104,7 @@ Digite `yes` se ele perguntar e depois a senha, que não aparece enquanto você 
 
 ```
 apt-get update && apt-get install -y git
-git clone https://github.com/SEU-USUARIO/RadioRP.git /opt/radio-rp
+git clone https://github.com/chenforddd8-ctrl/RadioRP.git /opt/radio-rp
 cd /opt/radio-rp
 sudo bash deploy/radio.sh instalar
 ```
@@ -142,13 +142,13 @@ O GitHub testa o projeto, gera o instalador com o endereço do seu servidor e pu
 
 ### 4.3 Enviar para as pessoas
 
-Mande este link, que sempre leva à versão mais nova:
+Mande o link do projeto. O botão verde da página baixa sempre a versão mais nova:
 
 ```
-https://github.com/SEU-USUARIO/RadioRP/releases/latest
+https://github.com/chenforddd8-ctrl/RadioRP
 ```
 
-A pessoa baixa **Radio-RP-Instalador-….exe** e instala. O Windows vai mostrar um aviso; veja [SmartScreen](#o-windows-protegeu-o-computador-smartscreen).
+A pessoa baixa **Radio-RP-Instalador.exe** e instala. O Windows vai mostrar um aviso; veja [SmartScreen](#o-windows-protegeu-o-computador-smartscreen).
 
 ### 4.4 Primeiro uso
 
@@ -166,7 +166,7 @@ Prefere gerar o instalador no seu PC? Dê dois cliques em **GERAR-INSTALADOR.cmd
 
 **Do app:**
 
-1. Com as alterações na pasta `C:\RadioRP`, abra o GitHub Desktop, escreva um resumo, clique em **Commit to main** e em **Push origin**.
+1. No site do projeto, use **Add file > Upload files**, arraste os arquivos alterados mantendo as pastas e clique em **Commit changes**.
 2. No GitHub, vá em **Actions > Publicar versão > Run workflow** e use um número **maior** que o anterior (`1.0.1`, `1.0.2`…).
 
 O app de cada pessoa procura versões novas ao abrir e a cada 2 horas, baixa sozinho e mostra o botão **Reiniciar e atualizar**. Se ela não clicar, a atualização entra quando fechar o app.

@@ -28,7 +28,7 @@ module.exports = {
     shortcutName: 'Radio RP',
     installerLanguages: ['pt_BR'],
     language: '1046',
-    artifactName: 'Radio-RP-Instalador-${version}.${ext}',
+    artifactName: 'Radio-RP-Instalador.${ext}', // nome fixo: o botão de baixar do README depende dele
   },
   publish: owner && repo ? [{ provider: 'github', owner, repo, releaseType: 'release' }] : null,
 };
