@@ -1,0 +1,39 @@
+# Gera o instalador e publica uma versão nova. Quem já tem o app recebe a atualização sozinho.
+name: Publicar versão
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: 'Número da versão, sempre maior que a anterior (ex.: 1.0.1)'
+        required: true
+permissions:
+  contents: write
+concurrency: publicar
+jobs:
+  publicar:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      VERSAO: ${{ inputs.versao }}
+      RADIO_SERVER_URL: ${{ vars.RADIO_SERVER_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.15.1 # igual ao arquivo .node-version
+          cache: npm
+      - name: Conferir versão e endereço do servidor
+        shell: bash
+        run: |
+          [[ "$VERSAO" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Use três números, por exemplo 1.0.1"; exit 1; }
+          [[ "$RADIO_SERVER_URL" =~ ^https://[^/]+$ ]] || { echo "::error::Crie a variável RADIO_SERVER_URL (Settings > Secrets and variables > Actions > Variables) com o endereço, por exemplo https://radiorp.seu-nome.workers.dev"; exit 1; }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - name: Definir a versão
+        shell: bash
+        run: npm pkg set version="$VERSAO" -w @radio/desktop
+      - name: Gerar e publicar o instalador
+        run: npm run release -w @radio/desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
