@@ -59,18 +59,19 @@ try {
   const saida = await new Promise((ok) => execFile('adb', ['shell', 'am', 'instrument', '-w', `${APP}/.Prova`], { timeout: 180_000 }, (e, o, er) => ok(`${o}${er}${e ? e.message : ''}`)));
   console.log(saida.trim());
   certo = saida.includes('TUDO CERTO');
-  // Cada pedaço tem 40 ms: 2,5 s de fala dão por volta de 60.
+  // Cada pedaço tem 40 ms. Um pouco de folga para o finzinho que ainda sai depois de soltar.
   const media = ouvidas.reduce((n, x) => n + x.length, 0) / (ouvidas.length || 1);
   console.log(`      O PC recebeu ${repetidas} pedaços na primeira fala; média de ${Math.round(media)} bytes na última`);
-  if (certo && (repetidas < 45 || repetidas > 75)) {
+  const noAr = Number(/NO AR (\d+)/.exec(saida)?.[1] ?? 0);
+  if (certo && (noAr < 1500 || Math.abs(repetidas * 40 - noAr) > 500)) {
     certo = false;
-    console.log('FALHA quantidade de pedaços fora do esperado');
+    console.log('FALHA quantidade de pedaços não bate com o tempo de fala');
   }
   if (!certo) {
     const log = adb('logcat', '-d').split('\n').filter((l) => /RadioRP|AndroidRuntime|br\.com\.radiorp/.test(l)).slice(-60).join('\n');
     console.log(log);
     // Aparece na página da execução, sem precisar abrir o registro inteiro.
-    const nosso = adb('logcat', '-d', '-v', 'time', 'RadioRP:V', 'AndroidRuntime:E', 'CCodec:W', 'Codec2Client:W', 'MediaCodec:W', 'C2SoftOpusEnc:W', 'ActivityManager:E', '*:S').split('\n').slice(-45).join('\n');
+    const nosso = adb('logcat', '-d', '-v', 'time', 'RadioRP:V', 'AndroidRuntime:E', 'CCodec:W', 'Codec2Client:W', 'C2SoftOpusEnc:W', '*:S').split('\n').slice(-45).join('\n');
     const resumo = `${saida.split('INSTRUMENTATION').join('')}\n${nosso}`;
     console.log(`::error title=Teste no celular virtual::${resumo.slice(0, 6000).replaceAll('%', '%25').replaceAll('\r', '').replaceAll('\n', '%0A')}`);
   }

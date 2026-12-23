@@ -219,7 +219,7 @@ Este é o teste que só você consegue fazer. Depois da Parte 4:
 
 - `apps/server`: um Cloudflare Worker com um Durable Object, que guarda o banco (SQLite) e repassa a voz por WebSocket. As migrações ficam em `src/db.ts`.
 - `apps/desktop`: Electron, React e Vite. A janela não tem privilégios; o que ela pode pedir está em `src/ponte.ts`.
-- `android`: app nativo em Java, sem bibliotecas. `build.mjs` monta o APK, `testar.mjs` conversa com a conexão do PC e `celular.mjs` usa o app em um celular virtual.
+- `android`: app nativo em Java. A única biblioteca é a Concentus, que comprime a voz. `build.mjs` monta o APK, `testar.mjs` conversa com a conexão do PC e `celular.mjs` usa o app em um celular virtual.
 - `packages/shared`: tipos, validações (zod) e o cliente da conexão, usados pelos dois lados.
 - `wrangler.jsonc`: configuração da Cloudflare.
 

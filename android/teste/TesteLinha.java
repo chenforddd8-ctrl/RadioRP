@@ -34,6 +34,7 @@ public final class TesteLinha {
   }
 
   public static void main(String[] a) throws Exception {
+    Opus.aquecer();
     opus();
     confere(Http.normalizar(" radio.exemplo.com/ ").equals("https://radio.exemplo.com"), "endereço sem https");
     try {
@@ -142,26 +143,29 @@ public final class TesteLinha {
     }
   }
 
-  /** Confere a junção de pedaços lendo de volta como manda a norma. */
-  static void opus() {
-    int[][] tamanhos = {{60, 60}, {60, 61}, {251, 10}, {252, 10}, {300, 299}, {1, 700}, {700, 1}};
-    for (int[] t : tamanhos) {
-      byte[] a = new byte[t[0] + 1];
-      byte[] b = new byte[t[1] + 1];
-      Arrays.fill(a, (byte) 7);
-      Arrays.fill(b, (byte) 9);
-      a[0] = b[0] = (byte) 0x78;
-      byte[] r = Opus.juntar(a, b);
-      int codigo = r[0] & 3;
-      int p = 1;
-      int n;
-      if (codigo == 1) n = (r.length - 1) / 2;
-      else {
-        n = r[p++] & 255;
-        if (n >= 252) n += 4 * (r[p++] & 255);
+  /** Comprime e abre um tom de 440 Hz: tem que voltar com o mesmo tom e o mesmo volume. */
+  static void opus() throws Exception {
+    Opus.Compressor c = new Opus.Compressor();
+    Opus.Leitor l = new Opus.Leitor();
+    int bytes = 0;
+    int subidas = 0;
+    double soma = 0;
+    long t = System.nanoTime();
+    for (int p = 0; p < 75; p++) {
+      short[] d = new short[Opus.PEDACO];
+      for (int i = 0; i < d.length; i++) d[i] = (short) (16_000 * Math.sin(2 * Math.PI * 440 * (p * d.length + i) / Opus.TAXA));
+      byte[] b = c.comprimir(d);
+      bytes += b.length;
+      short[] v = l.abrir(b);
+      confere(v.length == Opus.PEDACO && b.length < 1_275, "tamanho do pedaço");
+      if (p < 25) continue;
+      for (int i = 1; i < v.length; i++) {
+        if (v[i - 1] < 0 && v[i] >= 0) subidas++;
+        soma += (double) v[i] * v[i];
       }
-      confere((r[0] & 0xfc) == 0x78 && n == t[0] && r.length - p - n == t[1] && r[p] == 7 && r[p + n - 1] == 7 && r[p + n] == 9 && r[r.length - 1] == 9, "junção " + t[0] + "+" + t[1]);
     }
-    confere(Opus.juntar(new byte[] {8, 1}, new byte[] {16, 1}) == null, "junção de tipos diferentes");
+    double volume = Math.sqrt(soma / (50 * (Opus.PEDACO - 1))) * Math.sqrt(2);
+    diz("OPUS " + bytes * 8 / 3 + " bits/s, " + subidas / 2 + " Hz, volume " + Math.round(volume) + ", " + (System.nanoTime() - t) / 75_000 + " us por pedaço");
+    confere(Math.abs(subidas / 2 - 440) < 6 && volume > 12_000 && volume < 20_000 && bytes * 8 / 3 < 40_000, "som diferente depois de comprimir");
   }
 }

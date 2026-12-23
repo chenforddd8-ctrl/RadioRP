@@ -1,46 +1,67 @@
 package br.com.radiorp;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
+import io.github.jaredmdobson.concentus.OpusApplication;
+import io.github.jaredmdobson.concentus.OpusDecoder;
+import io.github.jaredmdobson.concentus.OpusEncoder;
+import io.github.jaredmdobson.concentus.OpusException;
+import io.github.jaredmdobson.concentus.OpusSignal;
+import java.util.Arrays;
 
-/** Contas com pacotes Opus (RFC 6716). */
+/**
+ * Comprime e abre a voz, no mesmo formato do app de PC. Vai dentro do app porque nem todo Android traz
+ * o compressor Opus: o próprio Android 10 pode vir sem ele.
+ */
 final class Opus {
+  static final int TAXA = 48_000;
+  /** 40 ms, o pedaço que sai de cada vez. */
+  static final int PEDACO = 1_920;
+  private static final int MAIOR = 5_760; // 120 ms, o maior pedaço que o formato permite
+
   private Opus() {}
 
-  /**
-   * O Android entrega pedaços de 20 ms. Juntar dois em um de 40 ms corta pela metade as mensagens
-   * enviadas, que é o que o servidor espera. Devolve null se os dois não puderem ficar juntos.
-   */
-  static byte[] juntar(byte[] a, byte[] b) {
-    if (a.length < 2 || b.length < 2 || (a[0] & 3) != 0 || a[0] != b[0]) return null;
-    int na = a.length - 1;
-    int nb = b.length - 1;
-    if (na == nb) {
-      byte[] r = new byte[1 + na + nb];
-      r[0] = (byte) (a[0] | 1);
-      System.arraycopy(a, 1, r, 1, na);
-      System.arraycopy(b, 1, r, 1 + na, nb);
-      return r;
+  private static boolean quente;
+  /** Os primeiros pedaços são os mais lentos, porque o Android ainda não otimizou o código. Gasta isso antes da primeira fala. */
+  static synchronized void aquecer() {
+    if (quente) return;
+    quente = true;
+    try {
+      Compressor c = new Compressor();
+      Leitor l = new Leitor();
+      java.util.Random r = new java.util.Random(1);
+      short[] d = new short[PEDACO];
+      for (int p = 0; p < 75; p++) {
+        for (int i = 0; i < d.length; i++) d[i] = (short) (6_000 * Math.sin((p * d.length + i) * 0.02) * (p % 5) / 4 + r.nextInt(400));
+        l.abrir(c.comprimir(d));
+      }
+    } catch (OpusException e) {
+      quente = false;
     }
-    int c = na < 252 ? 1 : 2;
-    byte[] r = new byte[1 + c + na + nb];
-    r[0] = (byte) (a[0] | 2);
-    if (c == 1) r[1] = (byte) na;
-    else {
-      int p = 252 + (na & 3);
-      r[1] = (byte) p;
-      r[2] = (byte) ((na - p) >> 2);
-    }
-    System.arraycopy(a, 1, r, 1 + c, na);
-    System.arraycopy(b, 1, r, 1 + c + na, nb);
-    return r;
   }
 
-  /** Cabeçalho que o decodificador do Android pede antes do primeiro pedaço: 1 canal, 48 kHz. */
-  static byte[] cabecalho() {
-    ByteBuffer b = ByteBuffer.allocate(19).order(ByteOrder.LITTLE_ENDIAN);
-    b.put("OpusHead".getBytes(StandardCharsets.US_ASCII)).put((byte) 1).put((byte) 1).putShort((short) 0).putInt(48_000).putShort((short) 0).put((byte) 0);
-    return b.array();
+  static final class Compressor {
+    private final OpusEncoder c;
+    private final byte[] saida = new byte[1_275];
+
+    Compressor() throws OpusException {
+      c = new OpusEncoder(TAXA, 1, OpusApplication.OPUS_APPLICATION_VOIP);
+      c.setBitrate(24_000);
+      c.setSignalType(OpusSignal.OPUS_SIGNAL_VOICE);
+      c.setComplexity(2); // leve o bastante para celular fraco
+    }
+    byte[] comprimir(short[] som) throws OpusException {
+      return Arrays.copyOf(saida, c.encode(som, 0, PEDACO, saida, 0, saida.length));
+    }
+  }
+
+  static final class Leitor {
+    private final OpusDecoder d;
+    private final short[] saida = new short[MAIOR];
+
+    Leitor() throws OpusException {
+      d = new OpusDecoder(TAXA, 1);
+    }
+    short[] abrir(byte[] pedaco) throws OpusException {
+      return Arrays.copyOf(saida, d.decode(pedaco, 0, pedaco.length, saida, 0, MAIOR, false));
+    }
   }
 }

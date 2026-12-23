@@ -245,6 +245,9 @@ final class Central implements Linha.Ouvinte {
       return;
     }
     linha.abrir();
+    Thread aquece = new Thread(Opus::aquecer, "radio-aquece");
+    aquece.setPriority(Thread.MIN_PRIORITY);
+    aquece.start();
     mao.postDelayed(medir, 3_000);
     Servico.ligar(ctx);
   }

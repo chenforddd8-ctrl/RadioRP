@@ -1,11 +1,12 @@
-// Monta o APK direto com as ferramentas do Android SDK, sem Gradle.
+// Monta o APK direto com as ferramentas do Android SDK, sem Gradle. A única biblioteca é a que comprime a voz.
 // Precisa de ANDROID_HOME, JAVA_HOME e RADIO_SERVER_URL. Uso: node android/build.mjs 1.0.2
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 const AQUI = import.meta.dirname;
 const FORA = join(AQUI, 'dist');
+const OPUS = 'lib/concentus-1.0.2.jar'; // comprime a voz; licença em res/raw/licencas.txt
 const MIN = '29';
 const ALVO = '34';
 const win = process.platform === 'win32';
@@ -55,9 +56,9 @@ rodar(join(ferr, exe('aapt2')), [
 
 const fontes = ['src', 'dist/gerado'].flatMap(arquivos).filter((n) => n.endsWith('.java'));
 if (teste) fontes.push('teste/Prova.java');
-jdk('javac', ['--release', '11', '-encoding', 'UTF-8', '-Xlint:all,-options,-deprecation,-serial', '-cp', androidJar, '-d', 'dist/classes', ...fontes]);
+jdk('javac', ['--release', '11', '-encoding', 'UTF-8', '-Xlint:all,-options,-deprecation,-serial', '-cp', [androidJar, OPUS].join(delimiter), '-d', 'dist/classes', ...fontes]);
 const classes = arquivos('dist/classes').filter((n) => n.endsWith('.class'));
-jdk('java', ['-cp', join(ferr, 'lib/d8.jar'), 'com.android.tools.r8.D8', '--release', '--lib', androidJar, '--min-api', MIN, '--output', 'dist/dex', ...classes]);
+jdk('java', ['-cp', join(ferr, 'lib/d8.jar'), 'com.android.tools.r8.D8', '--release', '--lib', androidJar, '--min-api', MIN, '--output', 'dist/dex', OPUS, ...classes]);
 jdk('jar', ['uf', 'dist/base.apk', '-C', 'dist/dex', 'classes.dex']);
 rodar(join(ferr, exe('zipalign')), ['-f', '-p', '4', 'dist/base.apk', 'dist/alinhado.apk']);
 

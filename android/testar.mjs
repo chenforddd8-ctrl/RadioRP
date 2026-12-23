@@ -11,7 +11,7 @@ const fora = join(LOCAL, 'android');
 rmSync(fora, { recursive: true, force: true });
 mkdirSync(join(fora, 'classes'), { recursive: true });
 const jdk = (n) => join(process.env.JAVA_HOME, 'bin', process.platform === 'win32' ? `${n}.exe` : n);
-const cp = [process.env.JSON_JAR, join(fora, 'classes')].join(delimiter);
+const cp = [process.env.JSON_JAR, join(RAIZ, 'android/lib/concentus-1.0.2.jar'), join(fora, 'classes')].join(delimiter);
 const src = join(RAIZ, 'android/src/br/com/radiorp');
 execFileSync(jdk('javac'), ['--release', '11', '-encoding', 'UTF-8', '-cp', cp, '-d', join(fora, 'classes'), ...['Linha', 'Http', 'Opus'].map((n) => join(src, `${n}.java`)), join(RAIZ, 'android/teste/TesteLinha.java')], { stdio: 'inherit' });
 await build({ entryPoints: [join(RAIZ, 'packages/shared/src/conexao.ts')], bundle: true, format: 'esm', outfile: join(fora, 'conexao.mjs') });

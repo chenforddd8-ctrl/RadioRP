@@ -3,11 +3,7 @@ package br.com.radiorp;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
-import android.media.MediaCodec;
-import android.media.MediaFormat;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.ShortBuffer;
+import io.github.jaredmdobson.concentus.OpusException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -32,8 +28,7 @@ final class Saida {
   private static final class Voz {
     final long canal;
     final long pessoa;
-    MediaCodec decodificador; // só a linha "decodifica" mexe
-    long pedacos;
+    Opus.Leitor leitor; // só a linha "decodifica" mexe
     final ArrayDeque<short[]> fila = new ArrayDeque<>();
     int pos;
     int amostras;
@@ -102,18 +97,19 @@ final class Saida {
         quem.acabou = false;
       }
       try {
-        if (quem.decodificador == null) quem.decodificador = novoDecodificador();
-        MediaCodec c = quem.decodificador;
-        int i = c.dequeueInputBuffer(50_000);
-        if (i < 0) return;
-        c.getInputBuffer(i).put(som);
-        c.queueInputBuffer(i, 0, som.length, quem.pedacos++ * 40_000, 0);
-        recolher(quem, 8_000);
-      } catch (IllegalStateException | java.io.IOException e) {
+        if (quem.leitor == null) quem.leitor = new Opus.Leitor();
+        short[] d = quem.leitor.abrir(som);
+        synchronized (trava) {
+          if (quem.cortada || quem.amostras >= ATRASO_MAX) return;
+          quem.fila.add(d);
+          quem.amostras += d.length;
+          trava.notifyAll();
+        }
+      } catch (OpusException | RuntimeException e) {
+        // Pedaço estragado: segue com o próximo, e com o leitor limpo.
         android.util.Log.w("RadioRP", "voz recebida", e);
-        soltarDecodificador(quem);
-      }
-    });
+        quem.leitor = null;
+      }    });
   }
   private Voz achar(long canal, long pessoa) {
     for (Voz v : vozes) if (v.canal == canal && v.pessoa == pessoa) return v;
@@ -148,65 +144,20 @@ final class Saida {
   private void cortar(Voz v) {
     v.cortada = true;
     v.fila.clear();
-    decodifica.execute(() -> soltarDecodificador(v));
   }
   private void terminar(Voz v) {
-    try {
-      if (v.decodificador != null) recolher(v, 60_000);
-    } catch (IllegalStateException e) {
-      android.util.Log.w("RadioRP", "fim da voz", e);
-    }
-    soltarDecodificador(v); // o Android limita quantos podem ficar abertos
+    v.leitor = null; // a próxima fala começa do zero, como no PC
     synchronized (trava) {
       v.acabou = true;
       trava.notifyAll();
     }
-  }
-  /** Quanto falta tocar do que já chegou neste canal, em milissegundos. */
+  }  /** Quanto falta tocar do que já chegou neste canal, em milissegundos. */
   int restante(long canal) {
     int r = 0;
     synchronized (trava) {
       for (Voz v : vozes) if (v.canal == canal) r = Math.max(r, v.amostras);
     }
     return r / 48;
-  }
-
-  private static MediaCodec novoDecodificador() throws java.io.IOException {
-    MediaFormat f = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, TAXA, 1);
-    f.setByteBuffer("csd-0", ByteBuffer.wrap(Opus.cabecalho()));
-    f.setByteBuffer("csd-1", ByteBuffer.wrap(new byte[8])); // nada a descartar no início
-    f.setByteBuffer("csd-2", ByteBuffer.wrap(new byte[8]));
-    MediaCodec c = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS);
-    c.configure(f, null, null, 0);
-    c.start();
-    return c;
-  }
-  private static void soltarDecodificador(Voz v) {
-    if (v.decodificador != null) v.decodificador.release();
-    v.decodificador = null;
-  }
-  private void recolher(Voz v, long esperaUs) {
-    MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-    for (;;) {
-      int o = v.decodificador.dequeueOutputBuffer(info, esperaUs);
-      if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) continue;
-      if (o < 0) return;
-      ByteBuffer b = v.decodificador.getOutputBuffer(o);
-      b.position(info.offset).limit(info.offset + info.size);
-      ShortBuffer s = b.order(ByteOrder.nativeOrder()).asShortBuffer();
-      int canais = v.decodificador.getOutputFormat().getInteger(MediaFormat.KEY_CHANNEL_COUNT);
-      short[] d = new short[s.remaining() / canais];
-      for (int i = 0; i < d.length; i++) d[i] = s.get(i * canais);
-      v.decodificador.releaseOutputBuffer(o, false);
-      synchronized (trava) {
-        if (!v.cortada && d.length > 0 && v.amostras < ATRASO_MAX) {
-          v.fila.add(d);
-          v.amostras += d.length;
-          trava.notifyAll();
-        }
-      }
-      esperaUs = 0;
-    }
   }
 
   // ------------------------------------------------------------ Mistura

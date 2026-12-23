@@ -637,6 +637,11 @@ public final class Tela extends Activity {
     });
     l.addView(s, medida(CHEIO, CABE, 0, 2));
   }
+  private void mostrarLicencas() {
+    try (java.util.Scanner s = new java.util.Scanner(getResources().openRawResource(R.raw.licencas), "UTF-8").useDelimiter("\\A")) {
+      new AlertDialog.Builder(this).setTitle("Licenças").setMessage(s.next()).setPositiveButton("Fechar", null).show();
+    }
+  }
   private View telaConfig() {
     LinearLayout l = caixa(LinearLayout.VERTICAL);
     l.addView(botao("Voltar para o rádio", false, () -> irPara("")), medida(CHEIO, CABE, 0, 0));
@@ -679,6 +684,7 @@ public final class Tela extends Activity {
     TextView v = texto("Rádio RP " + central.versao(), 13, APAGADO);
     v.setGravity(Gravity.CENTER);
     l.addView(v, medida(CHEIO, CABE, 0, 20));
+    l.addView(botao("Licenças", false, this::mostrarLicencas), medida(CHEIO, CABE, 0, 10));
     return pagina(l);
   }
 }

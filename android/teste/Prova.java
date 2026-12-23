@@ -46,6 +46,7 @@ public final class Prova extends Instrumentation {
       for (StackTraceElement s : e.getStackTrace()) if (s.getClassName().startsWith("br.com")) relato.append("  em ").append(s).append('\n');
       foto("falha");
     }
+    for (java.util.Map.Entry<String, Bitmap> f : guardadas.entrySet()) gravar(f.getKey(), f.getValue());
     r.putString("stream", relato.toString());
     finish(codigo, r);
   }
@@ -84,33 +85,23 @@ public final class Prova extends Instrumentation {
     ok("Botão flutuante aparece por cima dos outros apps");
 
     Microfone.fonteDeTeste = new Som();
-    segurar(b, 2_500);
+    // Anota tudo desde antes de falar: a resposta vem logo depois, e o celular virtual é lento.
+    Medidor m = new Medidor(c);
+    m.start();
+    segurar(b, 5_000);
     espera(() -> c.tx == Central.Tx.TRANSMITINDO, "transmitir pelo botão flutuante");
-    Thread.sleep(500);
-    foto("4-falando");
+    fotoRapida("4-falando");
     espera(() -> c.tx == Central.Tx.NADA, "parar ao soltar");
     ok("Segurar fala, soltar para");
 
     // A pessoa do PC repete o que ouviu. Se o som voltar certo, comprimir, enviar, receber e tocar funcionam.
-    espera(() -> c.estado() == Central.Estado.RECEBENDO, "ouvir a resposta");
-    float[] maior = {0};
-    int[] blocos = {0};
-    long fim = System.currentTimeMillis() + 3_500;
-    boolean fotografou = false;
-    while (System.currentTimeMillis() < fim) {
-      float n = c.saida.nivel;
-      maior[0] = Math.max(maior[0], n);
-      if (n > 0.2f) blocos[0]++;
-      if (n > 0.2f && !fotografou) {
-        fotografou = true;
-        foto("5-recebendo");
-      }
-      Thread.sleep(20);
-    }
-    if (maior[0] < 0.3f || maior[0] > 0.9f || blocos[0] < 30) throw new IllegalStateException("som que voltou: pico " + maior[0] + ", " + blocos[0] + " leituras");
-    espera(() -> c.estado() == Central.Estado.LIVRE, "canal livre");
-    ok("A voz do celular vai ao PC, volta e toca (pico " + maior[0] + ")");
-
+    espera(() -> m.recebeu && c.estado() == Central.Estado.LIVRE && c.saida.restante(c.principal) == 0, "ouvir a resposta inteira");
+    Thread.sleep(300);
+    m.parar = true;
+    m.join();
+    relato.append("NO AR ").append(m.noAr).append(" ms\n");
+    if (m.pico < 0.3f || m.pico > 0.9f || m.comSom < m.noAr / 2) throw new IllegalStateException("som que voltou: pico " + m.pico + ", " + m.comSom + " ms de " + m.noAr);
+    ok("A voz do celular vai ao PC, volta e toca (pico " + m.pico + ", " + m.comSom + " ms)");
     Microfone.fonteDeTeste = null;
     segurar(b, 1_500);
     espera(() -> c.tx == Central.Tx.TRANSMITINDO, "abrir o microfone de verdade com o app atrás");
@@ -193,11 +184,54 @@ public final class Prova extends Instrumentation {
     return null;
   }
   private void foto(String nome) {
+    gravar(nome, ui.takeScreenshot());
+  }
+  private void gravar(String nome, Bitmap b) {
     try (FileOutputStream f = new FileOutputStream(new File(getTargetContext().getExternalFilesDir(null), nome + ".png"))) {
-      Bitmap b = ui.takeScreenshot();
       if (b != null) b.compress(Bitmap.CompressFormat.PNG, 100, f);
     } catch (Exception e) {
       relato.append("foto ").append(nome).append(": ").append(e).append('\n');
+    }
+  }
+
+  private final java.util.Map<String, Bitmap> guardadas = new java.util.LinkedHashMap<>();
+  /** Só captura; gravar o arquivo demora e fica para o fim. */
+  private void fotoRapida(String nome) {
+    Bitmap b = ui.takeScreenshot();
+    if (b != null) guardadas.put(nome, b);
+  }
+
+  /** Acompanha o rádio a cada 10 ms, fora da linha principal. */
+  private static final class Medidor extends Thread {
+    private final Central c;
+    volatile boolean parar;
+    volatile boolean recebeu;
+    volatile long noAr;
+    volatile long comSom;
+    volatile float pico;
+
+    Medidor(Central c) {
+      this.c = c;
+    }
+    @Override
+    public void run() {
+      long antes = System.nanoTime();
+      long ar = 0;
+      long som = 0;
+      while (!parar) {
+        java.util.concurrent.locks.LockSupport.parkNanos(10_000_000);
+        long t = System.nanoTime();
+        if (c.tx == Central.Tx.TRANSMITINDO) ar += t - antes;
+        float n = c.saida.nivel;
+        if (n > 0.2f) {
+          som += t - antes;
+          recebeu = true;
+        }
+        pico = Math.max(pico, n);
+        antes = t;
+      }
+      noAr = ar / 1_000_000;
+      comSom = som / 1_000_000;
     }
   }
 
