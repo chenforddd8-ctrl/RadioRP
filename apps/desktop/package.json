@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node build.mjs",
     "dist": "node build.mjs && electron-builder --win --x64 --publish never",
-    "release": "node build.mjs && electron-builder --win --x64 --publish always"
+    "release": "node build.mjs && electron-builder --win --x64 --publish never && node publicar.mjs"
   },
   "dependencies": {
     "koffi": "^2.9.0",
