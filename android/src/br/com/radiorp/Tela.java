@@ -262,8 +262,8 @@ public final class Tela extends Activity {
     return e;
   }
   static final int NORMAL = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
-  private static final int NOME = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS;
-  private static final int MAIUSCULO = NORMAL | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS;
+  static final int NOME = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS;
+  static final int MAIUSCULO = NORMAL | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS;
   private static final int SENHA = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
 
   View pagina(LinearLayout conteudo) {
@@ -715,7 +715,7 @@ public final class Tela extends Activity {
 
     l.addView(secao("Conta"));
     if (Painel.podeAbrir(central.eu))
-      l.addView(texto("Membros, convites e senhas temporárias ficam no botão Painel, na tela do rádio. Para criar canais e contas, use o Rádio RP no computador.", 14, APAGADO));
+      l.addView(texto("Membros, convites, canais, patentes e o registro ficam no botão Painel, na tela do rádio.", 14, APAGADO));
     l.addView(botao("Trocar senha", false, () -> irPara("senha")), medida(CHEIO, CABE, 0, 10));
     Button sair = botao("Sair da conta", false, central::sair);
     sair.setTextColor(PERIGO);

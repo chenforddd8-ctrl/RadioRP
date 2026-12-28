@@ -139,7 +139,7 @@ A pessoa baixa **Radio-RP-Instalador.exe** e instala. O Windows vai mostrar um a
 
 Daqui em diante ele roda sozinho depois de cada **Publicar versão**.
 
-**Guarde o arquivo da chave e nunca envie para o GitHub.** Sem ele, quem já instalou não consegue atualizar: teria que desinstalar e instalar de novo. No celular, o administrador vê os membros, gera senha temporária e cria convites. Corporações, canais e patentes continuam sendo no PC.
+**Guarde o arquivo da chave e nunca envie para o GitHub.** Sem ele, quem já instalou não consegue atualizar: teria que desinstalar e instalar de novo. No celular, o administrador da corporação faz tudo o que faz no PC: membros, convites, canais, patentes e registro. Corporações, contas novas, canais integrados e backup continuam sendo no PC.
 
 Prefere gerar o instalador no seu PC? Dê dois cliques em **GERAR-INSTALADOR.cmd** e informe o endereço do servidor. Esse instalador funciona, mas **não se atualiza sozinho**.
 

@@ -189,8 +189,44 @@ public final class Prova extends Instrumentation {
     esperaNa("Cancelado · 0 de 1 usos", true);
     ok("O administrador gera e cancela um convite");
 
+    tocar("Patentes");
+    esperaNa("Sargento", true);
+    escrever("Cabo");
+    tocar("Criar patente");
+    tocar("Subir Cabo");
+    tocar("Mais opções de Cabo");
+    tocar("Renomear");
+    esperaNa("Renomear patente", true);
+    escrever("Cabo Novo");
+    tocar("Salvar");
+    esperaNa("Subir Cabo Novo", true);
+    foto("10-painel-patentes");
+    ok("O administrador cria, move e renomeia uma patente");
+
+    tocar("Canais");
+    esperaNa("Permissões de Geral", true);
+    escrever("Tático");
+    tocar("Criar canal");
+    tocar("Permissões de Tático");
+    tocar("Todos os membros: Ouvir e falar");
+    tocar("Só ouvir");
+    esperaNa("Todos os membros: Só ouvir", true);
+    foto("11-painel-canal");
+    tocar("Voltar aos canais");
+    tocar("Mais opções de Tático");
+    tocar("Excluir");
+    tocar("Excluir canal");
+    esperaNa("Permissões de Tático", false);
+    ok("O administrador cria, limita e exclui um canal");
+
+    tocar("Registro");
+    esperaNa("Excluiu canal", true);
+    foto("12-painel-registro");
+    ok("O administrador consulta o registro");
+
     tocar("Membros");
-    tocar("Nova senha para PM-023 Almeida");
+    tocar("Mais opções de PM-023 Almeida");
+    tocar("Nova senha");
     tocar("Gerar senha");
     esperaNa("Copiar senha", true);
     foto("7-painel-senha");
