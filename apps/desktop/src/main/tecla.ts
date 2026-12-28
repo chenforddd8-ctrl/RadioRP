@@ -96,13 +96,17 @@ export class TeclaGlobal {
     this.pressionada = true;
     this.avisar(true);
     // Segurança: se o Windows não entregar o "soltar" (ex.: tela de bloqueio), descobre perguntando
-    // a cada 100 ms se a tecla segue abaixada. Só vale se a primeira leitura confirmar que o código está certo.
+    // a cada 100 ms se a tecla segue abaixada. Só vale depois que uma leitura confirmar que o código está certo.
+    // A primeira não basta: às vezes o aviso de "apertou" chega antes de o Windows marcar a tecla como abaixada.
     const vk = codigoWindows(this.atual);
-    if (vk && abaixada(vk)) {
+    if (vk) {
+      let confirmada = abaixada(vk);
       let falhas = 0;
       this.vigia = setInterval(() => {
-        falhas = abaixada(vk) ? 0 : falhas + 1;
-        if (falhas >= 2) this.subir();
+        const sim = abaixada(vk);
+        confirmada ||= sim;
+        falhas = sim ? 0 : falhas + 1;
+        if (confirmada && falhas >= 2) this.subir();
       }, 100);
     }
   }

@@ -84,7 +84,7 @@ final class Fichas {
   private void carregar() {
     corpo.removeAllViews();
     if (id.isEmpty() && busca.isEmpty()) {
-      corpo.addView(nota("As fichas, prisões e multas são as mesmas do Discord."));
+      corpo.addView(nota("As fichas, prisões e multas são as mesmas do Discord. Cada ficha aberta fica no registro, com o seu nome."));
       return;
     }
     corpo.addView(nota("Carregando…"));

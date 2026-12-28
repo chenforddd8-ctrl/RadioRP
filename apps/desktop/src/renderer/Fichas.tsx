@@ -168,7 +168,7 @@ export function Fichas() {
   return (
     <div className="pagina">
       <h1>Fichas</h1>
-      <p className="nota">As fichas, prisões e multas são as mesmas do Discord.</p>
+      <p className="nota">As fichas, prisões e multas são as mesmas do Discord. Cada ficha aberta fica no registro, com o seu nome.</p>
       <form
         className="ferramentas"
         onSubmit={(e) => {

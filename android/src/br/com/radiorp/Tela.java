@@ -698,6 +698,15 @@ public final class Tela extends Activity {
       JSONObject c = central.canal(id);
       if (c != null) regua(l, "Canal " + c.optString("nome"), "%", 0, 200, central.volumeCanal(id), v -> central.configurar("volumeCanal" + id, v));
     }
+    CheckBox e = new CheckBox(this);
+    e.setText("Deixar as vozes com som de rádio");
+    e.setTextColor(TEXTO);
+    e.setTextSize(15);
+    e.setChecked(central.config.getBoolean("efeito", true));
+    e.setOnCheckedChangeListener((v, sim) -> central.configurar("efeito", sim));
+    l.addView(e, medida(CHEIO, CABE, 0, 18));
+    l.addView(texto("Muda só o que você ouve.", 13, APAGADO));
+    regua(l, "Intensidade do som de rádio", "%", 0, 100, central.config.getInt("intensidade", 50), v -> central.configurar("intensidade", v));
     l.addView(texto("Nenhum áudio é gravado, nem neste celular nem no servidor. O microfone só abre enquanto você segura o botão de falar.", 13, APAGADO), medida(CHEIO, CABE, 0, 12));
 
     l.addView(secao("Se o rádio cair sozinho"));

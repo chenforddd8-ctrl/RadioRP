@@ -76,6 +76,7 @@ final class Central implements Linha.Ouvinte {
     config = c.getSharedPreferences("radio", Context.MODE_PRIVATE);
     saida.definirVolume(config.getInt("volume", 100));
     saida.definirVolumeSons(config.getInt("volumeSons", 60));
+    aplicarEfeito();
     token = config.getString("token", null);
     if (token == null) fase = Fase.LOGIN;
     else retomar();
@@ -681,11 +682,16 @@ final class Central implements Linha.Ouvinte {
     if (chave.equals("volume")) saida.definirVolume(v);
     if (chave.equals("volumeSons")) saida.definirVolumeSons(v);
     if (chave.startsWith("volumeCanal")) saida.definirVolumeCanal(Long.parseLong(chave.substring(11)), v);
+    if (chave.equals("intensidade")) aplicarEfeito();
     mudou();
   }
   void configurar(String chave, boolean v) {
     config.edit().putBoolean(chave, v).apply();
+    if (chave.equals("efeito")) aplicarEfeito();
     mudou();
+  }
+  private void aplicarEfeito() {
+    saida.definirEfeito(config.getBoolean("efeito", true), config.getInt("intensidade", 50));
   }
 
   String versao() {

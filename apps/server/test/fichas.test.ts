@@ -57,6 +57,24 @@ describe('Fichas do bot do Discord', () => {
     expect(reg.filter((r: { detalhes: string }) => r.detalhes.includes('Pedido repetido'))).toHaveLength(1);
   });
 
+  it('abrir a ficha fica no registro uma vez, e o registro tem busca e filtro', async () => {
+    const t = (await m.entrar('prf1')).token;
+    const PRF = m.dados.corps().find((c) => c.sigla === 'PRF')!.id;
+    const MARIA = '900000000000000002';
+    for (let i = 0; i < 3; i++) await m.api(t, 'GET', `/api/fichas/${MARIA}`);
+    await m.api(t, 'POST', '/api/fichas/prisoes', prisao({ cidadaoId: MARIA, motivo: 'EVASÃO de blitz' }));
+    const reg = async (quem: string, onde: string, q: string) => (await m.api(quem, 'GET', `${onde}?${q}`)).corpo as { acao: string; autor: string; alvo: string; detalhes: string }[];
+    const maria = (await reg(geral, '/api/registro', 'tipo=fichas')).filter((r) => r.alvo === 'Maria Souza');
+    expect(maria).toEqual([expect.objectContaining({ acao: 'Abriu ficha', autor: 'PRF-023 Moraes', detalhes: 'RG 1002' })]);
+    expect((await reg(geral, '/api/registro', 'busca=evasao')).map((r) => r.acao)).toEqual(['Registrou prisão']);
+    expect(await reg(geral, '/api/registro', 'tipo=multas&busca=evasao')).toEqual([]);
+    expect(await reg(geral, '/api/registro', `busca=${encodeURIComponent('%')}`)).toEqual([]);
+    expect((await reg(geral, '/api/registro', 'tipo=painel')).some((r) => ['Abriu ficha', 'Registrou prisão', 'Aplicou multa'].includes(r.acao))).toBe(false);
+    expect(await reg(admPm, `/api/corps/${PM}/registro`, 'busca=evasao')).toEqual([]); // é da PRF
+    expect(await reg(geral, `/api/corps/${PRF}/registro`, 'busca=evasao')).toHaveLength(1);
+    expect((await m.api(geral, 'GET', '/api/registro?tipo=x')).status).toBe(400);
+  });
+
   it('recusa sem conta, sem corporação e com dados ruins, sem chamar o bot', async () => {
     const antes = bot.recebidos.length;
     expect((await m.api(null, 'GET', '/api/fichas?busca=ana')).status).toBe(401);

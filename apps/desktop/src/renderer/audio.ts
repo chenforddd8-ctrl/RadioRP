@@ -289,20 +289,28 @@ export class Audio {
     o.start(t);
     o.stop(t + dur + 0.02);
   }
+  /** 910 Hz com um pouco do terceiro harmônico, que dá o timbre de alto-falante pequeno. */
+  private bipeDeRadio(inicio: number, dur: number, vol: number) {
+    this.tom(910, inicio, dur, vol);
+    this.tom(2730, inicio, dur, vol * 0.45);
+  }
   tocar(s: Som, atraso = 0) {
     void this.ctx.resume();
     this.atrasoSom = atraso;
     switch (s) {
       case 'inicio':
-        this.tom(1050, 0, 0.055);
-        this.tom(1400, 0.065, 0.07);
+        // Três toques curtos, como um rádio de verdade ao liberar a fala.
+        this.bipeDeRadio(0, 0.045, 0.3);
+        this.bipeDeRadio(0.06, 0.04, 0.3);
+        this.bipeDeRadio(0.115, 0.06, 0.3);
         break;
       case 'fim':
         this.tom(1250, 0, 0.05, 0.22);
         this.tom(820, 0.055, 0.07, 0.22);
         break;
       case 'recebendo':
-        this.tom(1500, 0, 0.04, 0.12);
+        // Um toque só, para ninguém confundir com a própria vez de falar.
+        this.bipeDeRadio(0, 0.09, 0.18);
         break;
       case 'ocupado':
         for (const i of [0, 1, 2]) this.tom(420, i * 0.13, 0.09, 0.28, 'square');

@@ -246,6 +246,16 @@ export interface Convite {
   expiraEm: number;
   revogado: boolean;
 }
+/** Filtros do registro de ações. O que não é ficha, prisão, multa nem emergência cai em "painel". */
+export const NOMES_FILTRO_REGISTRO = {
+  tudo: 'Tudo',
+  prisoes: 'Prisões',
+  multas: 'Multas',
+  fichas: 'Fichas abertas',
+  emergencias: 'Emergências',
+  painel: 'Contas, convites e painéis',
+} as const;
+export type FiltroRegistro = keyof typeof NOMES_FILTRO_REGISTRO;
 export interface Registro {
   id: number;
   em: number;

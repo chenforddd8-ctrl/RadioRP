@@ -192,6 +192,15 @@ try {
   await aba('Registro de ações');
   await p.getByRole('cell', { name: 'Mudou permissões do canal' }).waitFor();
   await p.getByRole('cell', { name: 'Removeu da corporação' }).waitFor();
+  await p.getByLabel('Filtrar o registro').selectOption({ label: 'Prisões' });
+  await p.getByRole('cell', { name: 'Removeu da corporação' }).waitFor({ state: 'detached' });
+  await p.getByRole('cell', { name: 'João Pereira 15 meses. Direção perigosa' }).waitFor();
+  await p.getByLabel('Filtrar o registro').selectOption({ label: 'Tudo' });
+  await p.getByLabel('Buscar no registro').fill('joao');
+  await botao('Buscar').click();
+  await p.getByRole('cell', { name: 'Abriu ficha' }).waitFor();
+  await p.getByRole('cell', { name: 'Aplicou multa' }).waitFor();
+  await foto('registro-busca');
   console.log('\nTodos os passos passaram');
 } catch (e) {
   falhou = true;

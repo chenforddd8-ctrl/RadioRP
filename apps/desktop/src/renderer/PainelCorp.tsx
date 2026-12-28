@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Link2, Pencil, Plus, Trash2 } from 'lucide-react';
-import { NOMES_PAPEL, type CanalAdmin, type Convite, type Corporacao, type Patente, type Registro, type Regra, type Usuario } from '@radio/shared';
+import { ArrowDown, ArrowUp, Link2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { NOMES_FILTRO_REGISTRO, NOMES_PAPEL, type CanalAdmin, type Convite, type Corporacao, type Patente, type Registro, type Regra, type Usuario } from '@radio/shared';
 import { central, useCentral } from './central';
 import { Carregar, Confirmar, Copiavel, Dialogo, Escolha, Formulario, Texto, Vazio, useDados, type PedidoConfirmacao } from './ui';
 
@@ -546,6 +546,36 @@ function Patentes({ corpId }: { corpId: number }) {
 
 // ---------------------------------------------------------------- Registro de ações
 export function RegistroAcoes({ caminho }: { caminho: string }) {
+  const [texto, setTexto] = useState('');
+  const [busca, setBusca] = useState('');
+  const [tipo, setTipo] = useState('tudo');
+  const filtro = new URLSearchParams({ tipo, busca }).toString();
+  return (
+    <>
+      <form
+        className="ferramentas"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setBusca(texto.trim());
+        }}
+      >
+        <input type="search" maxLength={60} placeholder="Buscar por quem fez, em quem ou motivo" aria-label="Buscar no registro" value={texto} onChange={(e) => (setTexto(e.target.value), e.target.value || setBusca(''))} />
+        <select aria-label="Filtrar o registro" value={tipo} onChange={(e) => setTipo(e.target.value)}>
+          {Object.entries(NOMES_FILTRO_REGISTRO).map(([v, n]) => (
+            <option key={v} value={v}>
+              {n}
+            </option>
+          ))}
+        </select>
+        <button className="botao">
+          <Search size={16} /> Buscar
+        </button>
+      </form>
+      <ListaRegistro key={caminho + filtro} caminho={`${caminho}?${filtro}`} filtrado={tipo !== 'tudo' || !!busca} />
+    </>
+  );
+}
+function ListaRegistro({ caminho, filtrado }: { caminho: string; filtrado: boolean }) {
   const primeira = useDados<Registro[]>(caminho);
   const [mais, setMais] = useState<Registro[]>([]);
   const [acabou, setAcabou] = useState(false);
@@ -554,6 +584,7 @@ export function RegistroAcoes({ caminho }: { caminho: string }) {
       {(lista) => {
         const ultimo = lista.at(-1)?.id ?? 0;
         const tudo = [...lista, ...mais.filter((m) => m.id < ultimo)];
+        if (!tudo.length && filtrado) return <Vazio titulo="Nada encontrado">Mude a busca ou o filtro.</Vazio>;
         if (!tudo.length) return <Vazio titulo="Nada registrado ainda">As ações dos administradores aparecem aqui.</Vazio>;
         return (
           <>
@@ -584,7 +615,7 @@ export function RegistroAcoes({ caminho }: { caminho: string }) {
               <button
                 className="botao"
                 onClick={() =>
-                  void api<Registro[]>('GET', `${caminho}?antes=${tudo.at(-1)!.id}`).then(
+                  void api<Registro[]>('GET', `${caminho}&antes=${tudo.at(-1)!.id}`).then(
                     (r) => (setMais([...mais, ...r]), setAcabou(r.length < 100)),
                     (e: Error) => central.avisar(e.message, 'erro'),
                   )

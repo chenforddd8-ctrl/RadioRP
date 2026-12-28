@@ -21,6 +21,8 @@ import {
   esqUsuarioEditar,
   zCidadaoId,
   type CanalAdmin,
+  type FiltroRegistro,
+  NOMES_FILTRO_REGISTRO,
   type Registro,
   type Regra,
   type Usuario,
@@ -42,7 +44,21 @@ export interface Opcoes {
 }
 
 const zParam = z.object({ id: z.coerce.number().int().positive() });
-const zPagina = z.object({ antes: z.coerce.number().int().positive().optional() });
+const zPagina = z.object({
+  antes: z.coerce.number().int().positive().optional(),
+  busca: z.string().trim().max(60).optional(),
+  tipo: z.enum(Object.keys(NOMES_FILTRO_REGISTRO) as [FiltroRegistro, ...FiltroRegistro[]]).optional(),
+});
+const ACOES_DO_FILTRO: Record<Exclude<FiltroRegistro, 'tudo' | 'painel'>, string[]> = {
+  prisoes: ['Registrou prisão'],
+  multas: ['Aplicou multa'],
+  fichas: ['Abriu ficha'],
+  emergencias: ['Acionou emergência', 'Encerrou emergência'],
+};
+const semAcento = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/** O mesmo que semAcento, dentro do SQLite: o lower() dele só conhece letras sem acento. */
+const COM_ACENTO = [...'áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÜÇ'];
+const TEXTO_REG = COM_ACENTO.reduce((sql, c) => `replace(${sql}, '${c}', '${semAcento(c)}')`, "autor || ' ' || acao || ' ' || alvo || ' ' || detalhes");
 const nomeDe = (u: Usuario) => `${u.ident} ${u.nomeRp}`;
 
 export function criarApp(op: Opcoes) {
@@ -485,9 +501,19 @@ export function criarApp(op: Opcoes) {
     policial(req, consultas);
     return bot.buscar(esqBusca.parse(req.query).busca);
   });
+  /** Reabrir a mesma ficha em seguida, ou ela recarregar depois de uma prisão, não anota de novo. */
+  const abertas = new Map<string, number>();
   app.get('/api/fichas/:id', async (req) => {
-    policial(req, consultas);
-    return bot.ficha(zCidadaoId.parse(req.params.id));
+    const u = policial(req, consultas);
+    const f = await bot.ficha(zCidadaoId.parse(req.params.id));
+    const agora = Date.now();
+    for (const [k, em] of abertas) if (agora - em > 10 * 60_000) abertas.delete(k);
+    const chave = `${u.id}:${f.cidadao.id}`;
+    if (!abertas.has(chave)) {
+      abertas.set(chave, agora);
+      dados.registrar(u, u.corpId, 'Abriu ficha', f.cidadao.nome, f.cidadao.documento ?? '');
+    }
+    return f;
   });
   const lancar = async (u: Usuario, tipo: 'prisoes' | 'multas', d: { pedido: string; cidadaoId: string; motivo: string }, acao: string, medida: string) => {
     const r = await bot.registrar(tipo, d, dados.eu(u));
@@ -509,17 +535,27 @@ export function criarApp(op: Opcoes) {
   });
 
   // ------------------------------------------------------------ Registro de ações
-  const SELECT_REG = 'SELECT id, em, autor, acao, alvo, detalhes FROM registro';
+  const listarRegistro = (query: unknown, corpId: number | null) => {
+    const { antes, busca, tipo = 'tudo' } = zPagina.parse(query);
+    const onde = ['id < ?'];
+    const valores: (string | number)[] = [antes ?? Number.MAX_SAFE_INTEGER];
+    if (corpId !== null) (onde.push('corp_id = ?'), valores.push(corpId));
+    if (tipo !== 'tudo') {
+      const acoes = tipo === 'painel' ? Object.values(ACOES_DO_FILTRO).flat() : ACOES_DO_FILTRO[tipo];
+      onde.push(`acao ${tipo === 'painel' ? 'NOT ' : ''}IN (${acoes.map(() => '?').join(',')})`);
+      valores.push(...acoes);
+    }
+    if (busca) (onde.push(`instr(lower(${TEXTO_REG}), ?) > 0`), valores.push(semAcento(busca)));
+    return db.todos<Registro>(`SELECT id, em, autor, acao, alvo, detalhes FROM registro WHERE ${onde.join(' AND ')} ORDER BY id DESC LIMIT 100`, ...valores);
+  };
   app.get('/api/registro', async (req) => {
     exigirGeral(quem(req));
-    const antes = zPagina.parse(req.query).antes ?? Number.MAX_SAFE_INTEGER;
-    return db.todos<Registro>(`${SELECT_REG} WHERE id < ? ORDER BY id DESC LIMIT 100`, antes);
+    return listarRegistro(req.query, null);
   });
   app.get('/api/corps/:id/registro', async (req) => {
     const id = idDe(req);
     exigirCorp(quem(req), id);
-    const antes = zPagina.parse(req.query).antes ?? Number.MAX_SAFE_INTEGER;
-    return db.todos<Registro>(`${SELECT_REG} WHERE corp_id = ? AND id < ? ORDER BY id DESC LIMIT 100`, id, antes);
+    return listarRegistro(req.query, id);
   });
 
   // ------------------------------------------------------------ Backup

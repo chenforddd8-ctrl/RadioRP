@@ -30,6 +30,7 @@ final class Saida {
     final long pessoa;
     Opus.Leitor leitor; // só a linha "decodifica" mexe
     final ArrayDeque<short[]> fila = new ArrayDeque<>();
+    final Efeito efeito = new Efeito();
     int pos;
     int amostras;
     boolean tocando;
@@ -58,6 +59,8 @@ final class Saida {
   private final Map<Long, Float> volumes = new HashMap<>();
   private float volume = 1;
   private float volumeSons = 0.6f;
+  /** Som de rádio nas vozes. Nulo: desligado. */
+  private Efeito.Ajuste ajuste = new Efeito.Ajuste(50);
   /** Pico do último bloco de voz tocado, de 0 a 1. */
   volatile float nivel;
 
@@ -75,6 +78,12 @@ final class Saida {
   void definirVolumeSons(int v) {
     synchronized (trava) {
       volumeSons = v / 100f;
+    }
+  }
+  void definirEfeito(boolean ligado, int intensidade) {
+    Efeito.Ajuste a = ligado ? new Efeito.Ajuste(intensidade) : null;
+    synchronized (trava) {
+      ajuste = a;
     }
   }
   void definirVolumeCanal(long canal, int v) {
@@ -232,7 +241,8 @@ final class Saida {
       while (i < BLOCO && !v.fila.isEmpty()) {
         short[] d = v.fila.peek();
         while (i < BLOCO && v.pos < d.length) {
-          float x = d[v.pos++] * g;
+          float x = d[v.pos++];
+          x = (ajuste == null ? x : v.efeito.passar(x, ajuste)) * g;
           pico = Math.max(pico, Math.abs(x));
           soma[i++] += x;
         }
@@ -259,9 +269,11 @@ final class Saida {
   void tocar(Som s, int atrasoMs) {
     short[] d;
     switch (s) {
-      case INICIO: d = tons(880, 60); break;
+      // Três toques curtos, como um rádio de verdade ao liberar a fala.
+      case INICIO: d = bipesDeRadio(45, 15, 40, 15, 60); break;
       case FIM: d = tons(660, 55, 440, 70); break;
-      case RECEBENDO: d = tons(1_150, 45); break;
+      // Um toque só, para ninguém confundir com a própria vez de falar.
+      case RECEBENDO: d = bipesDeRadio(90); break;
       case OCUPADO: d = tons(330, 90, 0, 50, 330, 90, 0, 50, 330, 90); break;
       case AVISO: d = tons(990, 70, 0, 60, 990, 70); break;
       default: d = tons(950, 170, 640, 170, 950, 170, 640, 170, 950, 170, 640, 170); break;
@@ -270,6 +282,20 @@ final class Saida {
       bipes.add(new Bipe(d, atrasoMs * 48));
       trava.notifyAll();
     }
+  }
+  /** Durações (ms) de toque e silêncio, alternadas: 910 Hz com um pouco do terceiro harmônico, igual no PC. */
+  private static short[] bipesDeRadio(int... ms) {
+    int[] base = new int[ms.length * 2];
+    int[] brilho = new int[ms.length * 2];
+    for (int i = 0; i < ms.length; i++) {
+      base[i * 2] = i % 2 == 0 ? 910 : 0;
+      brilho[i * 2] = base[i * 2] * 3;
+      base[i * 2 + 1] = brilho[i * 2 + 1] = ms[i];
+    }
+    short[] d = tons(base);
+    short[] b = tons(brilho);
+    for (int i = 0; i < d.length; i++) d[i] += (short) (b[i] * 0.45);
+    return d;
   }
   /** Pares de frequência (Hz) e duração (ms). Frequência zero é silêncio. */
   private static short[] tons(int... p) {
